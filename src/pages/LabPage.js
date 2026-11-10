@@ -49,6 +49,14 @@ const copy = {
 
 const projects = {
   nl: [
+    {
+      name: 'Type-Lee',
+      path: '/type-lee',
+      category: 'games',
+      badge: 'Typing Playground',
+      description: 'Vind je flow met Nederlandse en Engelse typtests. Race tegen een ghost, overleef met drie levens en verdien XP met dagelijkse challenges.',
+      tags: ['NL + EN', '8 spelmodi', 'XP & levels']
+    },
       {
         name: 'Word-Lee',
         path: '/word-lee',
@@ -108,6 +116,14 @@ const projects = {
     }
   ],
   en: [
+    {
+      name: 'Type-Lee',
+      path: '/type-lee',
+      category: 'games',
+      badge: 'Typing Playground',
+      description: 'Find your flow with Dutch and English typing tests. Race a ghost, survive with three lives, and earn XP with daily challenges.',
+      tags: ['NL + EN', '8 game modes', 'XP & levels']
+    },
       {
         name: 'Word-Lee',
         path: '/word-lee',

@@ -12,6 +12,7 @@ import StreamDashboardPage from './pages/StreamDashboardPage';
 import StreamChatPage from './pages/StreamChatPage';
 import SP500CalculatorPage from './pages/SP500CalculatorPage';
 import LabPage from './pages/LabPage';
+import TypeLeePage from './pages/TypeLeePage';
 import ProjectCasePage from './pages/ProjectCasePage';
 import NotFoundPage from './pages/NotFoundPage';
 import ScrollToTop from './components/ScrollToTop';
@@ -34,6 +35,7 @@ root.render(
         <Route path="/stream/chat" element={<StreamChatPage />} />
         <Route path="/sp500-calculator" element={<SP500CalculatorPage />} />
         <Route path="/lab" element={<LabPage />} />
+        <Route path="/type-lee" element={<TypeLeePage />} />
         <Route path="/projects/:slug" element={<ProjectCasePage />} />
         <Route path="/nl" element={<App />} />
         <Route path="/nl/word-lee" element={<DailyWordPage />} />
@@ -44,6 +46,7 @@ root.render(
         <Route path="/nl/stream/chat" element={<StreamChatPage />} />
         <Route path="/nl/sp500-calculator" element={<SP500CalculatorPage />} />
         <Route path="/nl/lab" element={<LabPage />} />
+        <Route path="/nl/type-lee" element={<TypeLeePage />} />
         <Route path="/nl/projects/:slug" element={<ProjectCasePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

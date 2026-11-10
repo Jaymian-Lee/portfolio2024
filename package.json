@@ -48,6 +48,7 @@
     "include": [
       "/",
       "/lab",
+      "/type-lee",
       "/word-lee",
       "/toepen",
       "/pesten",
@@ -66,6 +67,7 @@
       "/projects/mintventory",
       "/nl",
       "/nl/lab",
+      "/nl/type-lee",
       "/nl/word-lee",
       "/nl/toepen",
       "/nl/pesten",
