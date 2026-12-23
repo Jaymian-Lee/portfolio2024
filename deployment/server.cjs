@@ -1,0 +1,174 @@
+'use strict';
+
+const http = require('node:http');
+const { stat, realpath } = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
+const path = require('node:path');
+const querystring = require('node:querystring');
+
+const limit = 4_500_000;
+const cacheControl = 'public, max-age=0, must-revalidate';
+const mime = {
+  '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8', '.webmanifest': 'application/manifest+json',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
+  '.pdf': 'application/pdf', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json'
+};
+
+function json(res, body) {
+  const bytes = Buffer.from(JSON.stringify(body));
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Length', bytes.length);
+  res.end(bytes);
+}
+
+function parseBody(raw, contentType) {
+  const type = (contentType || 'text/plain').split(';', 1)[0].trim().toLowerCase();
+  if (type === 'application/json') return raw.length ? JSON.parse(raw.toString()) : {};
+  if (type === 'text/plain') return raw.toString();
+  if (type === 'application/x-www-form-urlencoded') return querystring.parse(raw.toString());
+  if (type === 'application/octet-stream') return raw;
+  return undefined;
+}
+
+async function bufferRequest(req) {
+  const chunks = [];
+  let length = 0;
+  if (Number(req.headers['content-length']) > limit) return null;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    length += chunk.length;
+    if (length > limit) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, length);
+}
+
+function getRange(header, size) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header || '');
+  if (!match || (!match[1] && !match[2])) return null;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  return start > end || start >= size ? false : { start, end };
+}
+
+async function getFile(root, rel) {
+  try {
+    const file = await realpath(path.join(root, rel));
+    if (!file.startsWith(root + path.sep)) return null;
+    const info = await stat(file);
+    return info.isFile() ? { file, info } : null;
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code)) return null;
+    throw error;
+  }
+}
+
+function sendFile(req, res, entry, status) {
+  const { file, info } = entry;
+  const tag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
+  res.statusCode = status;
+  res.setHeader('Content-Type', mime[path.extname(file).toLowerCase()] || 'application/octet-stream');
+  res.setHeader('ETag', tag);
+  res.setHeader('Last-Modified', info.mtime.toUTCString());
+  res.setHeader('Accept-Ranges', 'bytes');
+  const noneMatch = req.headers['if-none-match'];
+  if (status === 200 && (noneMatch ? noneMatch.split(/\s*,\s*/).some(v => v === tag || v === '*') :
+    Math.floor(info.mtimeMs / 1000) * 1000 <= Date.parse(req.headers['if-modified-since'] || ''))) {
+    res.statusCode = 304;
+    return res.end();
+  }
+  const ifRange = req.headers['if-range'];
+  const range = status === 200 && (!ifRange || ifRange === info.mtime.toUTCString()) ?
+    getRange(req.headers.range, info.size) : null;
+  if (range === false) {
+    res.statusCode = 416;
+    res.setHeader('Content-Range', `bytes */${info.size}`);
+    return res.end();
+  }
+  if (range) {
+    res.statusCode = 206;
+    res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${info.size}`);
+  }
+  res.setHeader('Content-Length', range ? range.end - range.start + 1 : info.size);
+  if (req.method === 'HEAD') return res.end();
+  const stream = createReadStream(file, range || {});
+  stream.on('error', () => res.destroy());
+  res.on('close', () => stream.destroy());
+  stream.pipe(res);
+}
+
+async function createServer({ build = path.resolve(__dirname, '../build'),
+  dispatch = require('../api/index.js'), canonicalizeApex = true } = {}) {
+  const root = await realpath(build);
+  const missing = await getFile(root, '404.html');
+  if (!missing) throw new Error('Production build is missing generated 404.html');
+  return http.createServer({ requestTimeout: 45_000 }, async (req, res) => {
+    res.setHeader('Cache-Control', cacheControl);
+    try {
+      const [pathname, search] = req.url.split(/\?(.*)/s, 2);
+      const querySuffix = search === undefined ? '' : `?${search}`;
+      const host = (req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+      if (canonicalizeApex && host === 'jaymian-lee.nl') {
+        res.statusCode = 307;
+        res.setHeader('Location', `https://www.jaymian-lee.nl${pathname.startsWith('/') ? pathname : '/'}${querySuffix}`);
+        return res.end();
+      }
+      const legacy = /^\/(nl\/)?daily-word$/i.exec(pathname);
+      if (legacy) {
+        res.statusCode = 308;
+        res.setHeader('Location', `/${legacy[1] ? 'nl/' : ''}word-lee${querySuffix}`);
+        return res.end();
+      }
+      if (/^\/api(?:\/|$)/.test(pathname)) {
+        res.status = status => { res.statusCode = status; return res; };
+        res.json = body => json(res, body);
+        req.query = querystring.parse(search || '', '&', '=', { maxKeys: 0 });
+        const capture = pathname.slice('/api/'.length);
+        if (capture) {
+          try { req.query.path = decodeURIComponent(capture); }
+          catch { req.query.path = capture; }
+        }
+        // Response from untouched handlers, with Vercel-style lazy body errors.
+        const raw = await bufferRequest(req);
+        if (raw === null) {
+          req.resume();
+          res.setHeader('Connection', 'close');
+          return res.status(413).json({ error: 'Request body too large' });
+        }
+        let parsed = false, body;
+        Object.defineProperty(req, 'body', { get() {
+          if (!parsed) { body = parseBody(raw, req.headers['content-type']); parsed = true; }
+          return body;
+        } });
+        await dispatch(req, res);
+        return;
+      }
+      let relative = '';
+      try { relative = decodeURIComponent(pathname).slice(1); } catch { /* use 404 */ }
+      if (pathname === '/' || (relative && !relative.includes('\\') && !relative.includes('\0') &&
+          !relative.split('/').some(part => part.startsWith('.')))) {
+        const exact = relative && !relative.endsWith('/') ? await getFile(root, relative) : null;
+        const entry = exact || await getFile(root, path.join(relative, 'index.html'));
+        if (entry && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, entry, 200);
+      }
+      return sendFile(req, res, missing, 404);
+    } catch (error) {
+      // Avoid exposing runtime errors or logged provider secrets to visitors.
+      if (res.headersSent) return res.destroy();
+      res.statusCode = 500;
+      return json(res, { error: 'Internal Server Error' });
+    }
+  });
+}
+
+module.exports = { createServer };
+
+if (require.main === module) {
+  createServer().then(server => server.listen(Number(process.env.PORT || 3000), '0.0.0.0'))
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
+}

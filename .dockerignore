@@ -1,0 +1,11 @@
+.git
+.github
+.vercel
+node_modules
+build
+coverage
+.env*
+**/.env*
+**/*.pem
+**/*.key
+*.local
