@@ -1,7 +1,5 @@
-const KV_REST_API_URL = process.env.KV_REST_API_URL;
-const KV_REST_API_TOKEN = process.env.KV_REST_API_TOKEN;
+const { isKvConfigured, kvCommand } = require('../kv');
 const { getDailyWord, getTodayKey } = require('./game');
-const isKvConfigured = Boolean(KV_REST_API_URL && KV_REST_API_TOKEN);
 
 function normalizeName(name) {
   return String(name || '').trim().slice(0, 24);
@@ -17,25 +15,6 @@ function nameMemberKey(name) {
 
 function userHistoryKey(memberKey, language) {
   return `wordlee:user:${language}:${memberKey}`;
-}
-
-async function kvCommand(command) {
-  if (!KV_REST_API_URL || !KV_REST_API_TOKEN) {
-    throw new Error('KV_NOT_CONFIGURED');
-  }
-
-  const encoded = command.map((part) => encodeURIComponent(String(part)));
-  const response = await fetch(`${KV_REST_API_URL}/${encoded.join('/')}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${KV_REST_API_TOKEN}` }
-  });
-
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok || json.error) {
-    throw new Error(json.error || `KV command failed: ${command[0]}`);
-  }
-
-  return json.result;
 }
 
 function parseHistoryMap(result, language) {
@@ -85,8 +64,8 @@ module.exports = async (req, res) => {
     }
 
     const language = normalizeLanguage(req.query?.language);
-    if (!isKvConfigured) {
-      return res.status(200).json({ name, language, records: [], storage: 'unavailable' });
+    if (!isKvConfigured()) {
+      return res.status(503).json({ error: 'Scorebordopslag is niet beschikbaar.' });
     }
     const memberKey = nameMemberKey(name);
     const key = userHistoryKey(memberKey, language);

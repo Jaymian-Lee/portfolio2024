@@ -9,7 +9,7 @@ module.exports = async function handler(req, res) {
   try {
     const marker = await kvCommand(['get', 'stream:youtube:connected']);
     youtubeConnected = String(marker || '') === '1';
-  } catch {}
+  } catch { return json(res, 503, { error: 'Chatopslag niet beschikbaar.' }); }
 
   // 1) Probeer recente Twitch chatactiviteit uit KV
   try {
@@ -23,7 +23,7 @@ module.exports = async function handler(req, res) {
         return false;
       }
     });
-  } catch {}
+  } catch { return json(res, 503, { error: 'Chatopslag niet beschikbaar.' }); }
 
   // 2) Fallback: als er geen recente chat is, check of Twitch live is
   if (!twitchConnected) {

@@ -1,7 +1,5 @@
-const KV_REST_API_URL = process.env.KV_REST_API_URL;
-const KV_REST_API_TOKEN = process.env.KV_REST_API_TOKEN;
+const { isKvConfigured, kvCommand } = require('../kv');
 const { evaluateGuess, getDailyWord, getTodayKey, normalizeWord } = require('./game');
-const isKvConfigured = Boolean(KV_REST_API_URL && KV_REST_API_TOKEN);
 const SCORE_FACTOR = 10 ** 13;
 const DURATION_MULTIPLIER = 1000;
 const LEGACY_SUBMITTED_AT_THRESHOLD = 10 ** 10;
@@ -63,25 +61,6 @@ function decodeScoreMeta(score) {
     durationMs: Math.floor(lower / DURATION_MULTIPLIER),
     submittedAt: null
   };
-}
-
-async function kvCommand(command) {
-  if (!KV_REST_API_URL || !KV_REST_API_TOKEN) {
-    throw new Error('KV_NOT_CONFIGURED');
-  }
-
-  const encoded = command.map((part) => encodeURIComponent(String(part)));
-  const response = await fetch(`${KV_REST_API_URL}/${encoded.join('/')}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${KV_REST_API_TOKEN}` }
-  });
-
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok || json.error) {
-    throw new Error(json.error || `KV command failed: ${command[0]}`);
-  }
-
-  return json.result;
 }
 
 function isCheatScore(attempts, durationMs) {
@@ -195,8 +174,8 @@ module.exports = async (req, res) => {
       }
 
       const language = normalizeLanguage(req.query?.language);
-      if (!isKvConfigured) {
-        return res.status(200).json({ dateKey, language, entries: [], top3: [], storage: 'unavailable' });
+      if (!isKvConfigured()) {
+        return res.status(503).json({ error: 'Scorebordopslag is niet beschikbaar.' });
       }
       if (req.query?.overview === '1') {
         return res.status(200).json({ dateKey, language, ...(await getOverview(dateKey, language)) });
@@ -206,7 +185,7 @@ module.exports = async (req, res) => {
     }
 
     if (req.method === 'POST') {
-      if (!isKvConfigured) {
+      if (!isKvConfigured()) {
         return res.status(503).json({ error: 'Scorebordopslag is nog niet geconfigureerd.' });
       }
       const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});

@@ -6,7 +6,7 @@ RUN --mount=type=cache,target=/root/.npm npm ci
 
 FROM deps AS build
 COPY . .
-RUN CI=true npm run build && test -s build/404.html
+RUN node --test scripts/redis-fixture.cjs && CI=true npm run build && test -s build/404.html
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app

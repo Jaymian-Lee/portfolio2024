@@ -1,5 +1,4 @@
-const KV_REST_API_URL = process.env.KV_REST_API_URL;
-const KV_REST_API_TOKEN = process.env.KV_REST_API_TOKEN;
+const { kvCommand, kvPipeline } = require('../kv');
 
 const STREAM_CHANNEL = String(process.env.STREAM_CHANNEL || 'jaymianlee').toLowerCase();
 const STREAM_PLATFORM_KEYS = ['twitch', 'tiktok', 'youtube'];
@@ -20,48 +19,6 @@ function parsePlatforms(raw) {
 
   const valid = parsed.filter((p) => STREAM_PLATFORM_KEYS.includes(p));
   return valid.length ? valid : STREAM_PLATFORM_KEYS;
-}
-
-async function kvCommand(command) {
-  if (!KV_REST_API_URL || !KV_REST_API_TOKEN) {
-    throw new Error('KV_NOT_CONFIGURED');
-  }
-
-  const response = await fetch(`${KV_REST_API_URL}/${command.join('/')}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${KV_REST_API_TOKEN}` }
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data?.error) {
-    throw new Error(data?.error || `KV command failed: ${command[0]}`);
-  }
-  return data?.result;
-}
-
-async function kvPipeline(commands) {
-  if (!KV_REST_API_URL || !KV_REST_API_TOKEN) {
-    throw new Error('KV_NOT_CONFIGURED');
-  }
-
-  const response = await fetch(`${KV_REST_API_URL}/pipeline`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${KV_REST_API_TOKEN}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify(commands)
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data?.error || !Array.isArray(data?.result)) {
-    throw new Error(data?.error || 'KV pipeline failed');
-  }
-
-  return data.result.map((r) => {
-    if (r?.error) throw new Error(r.error);
-    return r?.result;
-  });
 }
 
 function sanitizeMessage(input = {}) {

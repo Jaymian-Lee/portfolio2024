@@ -44,10 +44,10 @@ async function syncYouTubeMessages() {
   if (!YOUTUBE_API_KEY) return;
 
   const now = Date.now();
-  const nextPollAt = Number(await kvCommand(['get', YT_NEXT_POLL_KEY]).catch(() => 0));
+  const nextPollAt = Number(await kvCommand(['get', YT_NEXT_POLL_KEY]));
   if (Number.isFinite(nextPollAt) && nextPollAt > now) return;
 
-  await kvCommand(['set', YT_NEXT_POLL_KEY, String(now + 8000)]).catch(() => {});
+  await kvCommand(['set', YT_NEXT_POLL_KEY, String(now + 8000)]);
 
   const channelId = await resolveChannelId();
   if (!channelId) {
@@ -139,7 +139,7 @@ module.exports = async function handler(req, res) {
       await syncYouTubeMessages().catch(() => {});
     }
 
-    const raw = await kvCommand(['lrange', STREAM_MESSAGES_KEY, '0', String(limit * 3)]).catch(() => []);
+    const raw = await kvCommand(['lrange', STREAM_MESSAGES_KEY, '0', String(limit * 3)]);
     const all = (Array.isArray(raw) ? raw : [])
       .map((row) => {
         try { return JSON.parse(row); } catch { return null; }

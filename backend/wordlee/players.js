@@ -1,6 +1,4 @@
-const KV_REST_API_URL = process.env.KV_REST_API_URL;
-const KV_REST_API_TOKEN = process.env.KV_REST_API_TOKEN;
-const isKvConfigured = Boolean(KV_REST_API_URL && KV_REST_API_TOKEN);
+const { isKvConfigured, kvCommand } = require('../kv');
 
 function normalizeLanguage(language) {
   return language === 'nl' ? 'nl' : 'en';
@@ -8,25 +6,6 @@ function normalizeLanguage(language) {
 
 function normalizeQuery(query) {
   return String(query || '').trim().toLowerCase().slice(0, 24);
-}
-
-async function kvCommand(command) {
-  if (!KV_REST_API_URL || !KV_REST_API_TOKEN) {
-    throw new Error('KV_NOT_CONFIGURED');
-  }
-
-  const encoded = command.map((part) => encodeURIComponent(String(part)));
-  const response = await fetch(`${KV_REST_API_URL}/${encoded.join('/')}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${KV_REST_API_TOKEN}` }
-  });
-
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok || json.error) {
-    throw new Error(json.error || `KV command failed: ${command[0]}`);
-  }
-
-  return json.result;
 }
 
 async function collectPlayerNames(language) {
@@ -44,8 +23,8 @@ module.exports = async (req, res) => {
     const language = normalizeLanguage(req.query?.language);
     const query = normalizeQuery(req.query?.q);
 
-    if (!isKvConfigured) {
-      return res.status(200).json({ language, players: [], storage: 'unavailable' });
+    if (!isKvConfigured()) {
+      return res.status(503).json({ error: 'Scorebordopslag is niet beschikbaar.' });
     }
 
     const all = await collectPlayerNames(language);
