@@ -13,6 +13,8 @@ const port = process.env.PORT || 3001;
 
 app.use(cors());
 app.use(express.json());
+app.post('/api/polderhop', require('./backend/polderhop'));
+app.use('/polderhop', express.static(path.join(__dirname, 'public/polderhop')));
 
 const model = process.env.OPENAI_MODEL || 'gpt-4.1-mini';
 const KV_REST_API_URL = process.env.KV_REST_API_URL;

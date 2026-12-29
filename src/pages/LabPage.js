@@ -50,6 +50,16 @@ const copy = {
 const projects = {
   nl: [
     {
+      name: 'Polderhop',
+      url: '/polderhop/',
+      action: 'Speel Polderhop',
+      category: 'games',
+      badge: 'Daily Quiz',
+      logo: '/polderhop/frog.svg',
+      description: 'Spring door de polder met zes vragen per dag. Hoe zeldzamer je antwoord, hoe verder je kikker springt.',
+      tags: ['NL', 'Pixel art', 'Leaderboard']
+    },
+    {
       name: 'Type-Lee',
       path: '/type-lee',
       category: 'games',
@@ -116,6 +126,16 @@ const projects = {
     }
   ],
   en: [
+    {
+      name: 'Polderhop',
+      url: '/polderhop/',
+      action: 'Play Polderhop',
+      category: 'games',
+      badge: 'Daily Quiz',
+      logo: '/polderhop/frog.svg',
+      description: 'Play six daily questions about the Netherlands in Dutch. Rare answers make your frog jump farther.',
+      tags: ['NL', 'Pixel art', 'Leaderboard']
+    },
     {
       name: 'Type-Lee',
       path: '/type-lee',
@@ -306,7 +326,7 @@ export default function LabPage() {
                         <span className="lab-tag" key={`${project.name}-${tag}`}>{tag}</span>
                       ))}
                     </div>
-                    <span className="lab-open-link">{project.url ? t.play : t.open} <AnimatedIcon name="arrow-right" size={17} /></span>
+                    <span className="lab-open-link">{project.action || (project.url ? t.play : t.open)} <AnimatedIcon name="arrow-right" size={17} /></span>
                   </ProjectLink>
                   );
                 })}

@@ -10,6 +10,7 @@ function isKvConfigured(){try{backend();return true;}catch{return false;}}
 function prepare(input){
  if(!Array.isArray(input)||input.length<2)throw Error('KV_INVALID_COMMAND');
  const args=input.map(String);args[0]=args[0].toUpperCase();
+ if(/^polderhop:/.test(args[1]) && ['GET','SET','ZRANGE','ZCOUNT','ZSCORE'].includes(args[0]))return args;
  if(!allowed.has(args[0])||!(/^(wordlee|stream):/.test(args[1])))throw Error('KV_INVALID_COMMAND');
  return args;
 }
@@ -64,3 +65,20 @@ async function kvPipeline(commands){
 }
 async function closeKv(){const prior=pending;pending=undefined;if(prior)try{const c=await prior;if(c.isOpen)c.destroy();}catch{}}
 module.exports={isKvConfigured,kvCommand,kvPipeline,closeKv};
+// Keep game writes atomic across replicas. Only the fixed script below can use EVAL.
+const gameCommit = `
+if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end
+if ARGV[3] ~= '' then
+ redis.call('ZADD',KEYS[2],ARGV[3],ARGV[4])
+ redis.call('EXPIRE',KEYS[2],691200)
+end
+redis.call('SET',KEYS[1],ARGV[2],'EX',691200)
+return 1`;
+async function polderhopCommit(key, board, previous, next, score, member) {
+ if(!/^polderhop:\d{4}-\d{2}-\d{2}:(daily|practice):[a-f0-9]{64}$/.test(key) ||
+    board!==key.split(':').slice(0,2).join(':')+':board')throw Error('KV_INVALID_COMMAND');
+ const args=['EVAL',gameCommit,'2',key,board,previous||'',next,String(score??''),member||''];
+ if(backend()==='upstash')return (await rest([args],true))[0];
+ return (await client()).sendCommand(args);
+}
+module.exports.polderhopCommit=polderhopCommit;

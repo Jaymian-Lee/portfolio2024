@@ -1,6 +1,7 @@
 // Route every API URL through one Vercel Serverless Function. The Hobby plan
 // allows at most 12 functions, while this portfolio exposes more endpoints.
 const handlers = {
+  'polderhop': () => require('../backend/polderhop'),
   'chat': () => require('../backend/chat'),
   'health': () => require('../backend/health'),
   'stream/chat/config': () => require('../backend/stream/chat/config'),
