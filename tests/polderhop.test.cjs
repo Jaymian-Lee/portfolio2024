@@ -45,7 +45,7 @@ test('server controls clock, ignores wrong answers and never leaks other prompts
   assert.ok(timed.examples.length <= 6);
   assert.equal(timed.examples[0].points, 30);
   for (const example of timed.examples)
-    assert.equal(questions[g.ids[0]].entries.get(norm(example.name)).points, example.points);
+    assert.equal(timed.scale[questions[g.ids[0]].entries.get(norm(example.name)).tier], example.points);
   assert.equal(run(g, { action: 'next', turn: g.turn }, 31000).view.examples, undefined);
 });
 test('Tab and typo only propose an answer, next Enter confirms it once', () => {
@@ -65,7 +65,7 @@ test('Tab and typo only propose an answer, next Enter confirms it once', () => {
   }
   const payload = { turn, action: 'answer', answer: hit.name, boost: true, score: 999 };
   run(g, payload, 2000);
-  assert.equal(run(g, payload, 3000).view.score, hit.points);
+  assert.equal(run(g, payload, 3000).view.score, hit.tier * 5);
   assert.equal(g.history.length, 1);
 });
 test('maximum, optional name and one daily score', () => {
@@ -98,14 +98,14 @@ test('comparison excludes the player and ties, rarest uses observed counts', () 
   assert.equal(info.breakdown[0].rows[0].name, b.name);
   assert.equal(info.breakdown[0].correct, 4);
 });
-test('all display names round-trip and all questions allow 30 points', () => {
+test('all display names round-trip and all questions offer the highest rarity', () => {
   assert.ok(questions.length >= 100);
   questions.forEach((q, i) => {
     assert.equal(q.id, i);
-    assert.equal(q.entries.get(norm(q.example)).points, 30);
+    assert.equal(q.entries.get(norm(q.example)).tier, 6);
     for (const a of q.entries.values()) {
       assert.equal(q.entries.get(norm(a.name))?.id, a.id, q.tag + ' display mismatch');
-      assert.ok(a.points >= 5 && a.points <= 30 && a.points % 5 === 0);
+      assert.ok(Number.isInteger(a.tier) && a.tier >= 1 && a.tier <= 6);
     }
   });
 });
@@ -141,7 +141,7 @@ test('broad daily and practice pools include familiar current answers', () => {
   assert.ok(new Set(active.flatMap((q) => [...q.byId.keys()])).size > 20000);
   for (const q of active) {
     assert.ok(q.byId.size >= 20, q.title);
-    assert.equal(new Set([...q.byId.values()].map((v) => v.points)).size, 6, q.title);
+    assert.equal(new Set([...q.byId.values()].map((v) => v.tier)).size, 6, q.title);
   }
   for (let n = 0; n < 366; n++) {
     const date = new Date(Date.parse('2026-12-30') + 86400000 * n).toISOString().slice(0, 10);
@@ -217,6 +217,54 @@ test('International and local answers share the normal spelling and rarity rules
     const { view } = run(g, { action: 'answer', turn: g.turn, answer });
     assert.equal(view.history[0]?.answer, display, answer);
     assert.ok(view.score >= 5 && view.score <= 30);
-    assert.equal(view.score, questions[id].entries.get(norm(display)).points);
+    assert.equal(view.score, view.scale[questions[id].entries.get(norm(display)).tier]);
   }
+});
+
+test('New practice flights and the next day award increasing bonuses up to 700', () => {
+  const scale = [0, 10, 20, 35, 50, 70, 100];
+  const labels = ['Tijd om', 'Veelgehoord', 'Bekend', 'Origineel', 'Bijzonder', 'Zeldzaam', 'Legendarisch'];
+  for (const [date, mode, tiers] of [
+    [day, 'practice', [1, 2, 3, 4, 5, 6, 0]],
+    ['2026-12-30', 'daily', [6, 6, 6, 6, 6, 6, 6]],
+    ['2026-12-30', 'daily', [1, 2, 3, 4, 5, 6, 0]],
+  ]) {
+    let now = 0;
+    const play = (old, body) => advance(old, body, date, 'seed', mode, 'test', now);
+    const { g } = play(null, { action: 'start' });
+    let total = 0;
+    const counts = {};
+    for (const [i, tier] of tiers.entries()) {
+      const q = questions[g.ids[i]];
+      const item = [...q.byId.values()].find((a) => a.tier === tier);
+      if (!tier) now += 30000;
+      const { view } = play(g, { action: 'answer', turn: g.turn, answer: item?.name, points: 999 });
+      total += scale[tier];
+      assert.deepEqual(view.scale, scale);
+      assert.equal(view.score, total);
+      assert.equal(view.history[i].label, labels[tier]);
+      assert.equal(view.history[i].points, scale[tier]);
+      assert.deepEqual(
+        view.examples.map((x) => x.points),
+        [100, 70, 50, 35, 20, 10],
+      );
+      if (item) counts[i + '-' + item.id] = 1;
+      if (i < 6) play(g, { action: 'next', turn: g.turn });
+    }
+    assert.equal(g.score, tiers[0] === 6 ? 700 : 285);
+    const result = report(g, counts, 1);
+    result.breakdown.forEach(({ rows }, i) => assert.equal(rows[0]?.points || 0, scale[tiers[i]]));
+  }
+});
+test('Previously saved games keep the classic points and examples', () => {
+  const { g } = run(null, { action: 'start' });
+  delete g.scoring;
+  const q = questions[g.ids[0]];
+  const { view } = run(g, { action: 'answer', turn: g.turn, answer: q.example });
+  assert.equal(view.score, 30);
+  assert.deepEqual(
+    view.examples.map((x) => x.points),
+    [30, 25, 20, 15, 10, 5],
+  );
+  assert.equal(report(g, { ['0-' + g.history[0].choice]: 1 }, 1).breakdown[0].rows[0].points, 30);
 });

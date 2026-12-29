@@ -543,22 +543,22 @@ h3 {
 [data-tier='0'] {
   --tone: #fc8576;
 }
-[data-tier='5'] {
+[data-tier='1'] {
   --tone: #e3a57d;
 }
-[data-tier='10'] {
+[data-tier='2'] {
   --tone: #7ad6a3;
 }
-[data-tier='15'] {
+[data-tier='3'] {
   --tone: #80c8ff;
 }
-[data-tier='20'] {
+[data-tier='4'] {
   --tone: #b99afe;
 }
-[data-tier='25'] {
+[data-tier='5'] {
   --tone: #fe97bd;
 }
-[data-tier='30'] {
+[data-tier='6'] {
   --tone: #ffd158;
 }
 .steps i[data-tier] {
@@ -713,7 +713,7 @@ h3 {
 .samples > div {
   display: grid;
   align-items: center;
-  grid-template-columns: 125px 1fr 18% 44px;
+  grid-template-columns: 125px 1fr 18% 52px;
   gap: 6px;
   min-height: 22px;
   color: var(--muted);
@@ -747,8 +747,8 @@ h3 {
   );
   mask: repeating-linear-gradient(
     90deg,
-    black 0 calc(100% / 6 - 2px),
-    transparent calc(100% / 6 - 2px) calc(100% / 6)
+    black 0 calc(100% / var(--ticks, 10) - 2px),
+    transparent calc(100% / var(--ticks, 10) - 2px) calc(100% / var(--ticks, 10))
   );
 }
 .samples .selected em {
@@ -831,7 +831,7 @@ summary {
 }
 .breakdown summary {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto 44px 12px;
+  grid-template-columns: 28px minmax(0, 1fr) auto 50px 12px;
   align-items: center;
   gap: 6px;
   padding: 5px 8px;
@@ -1164,7 +1164,7 @@ dialog summary {
     padding: 7px 10px;
   }
   .samples > div {
-    grid-template-columns: 16px 1fr 16% 42px;
+    grid-template-columns: 16px 1fr 16% 48px;
     gap: 3px;
   }
   .samples i {
@@ -1196,7 +1196,7 @@ dialog summary {
     font-size: 19px;
   }
   .breakdown summary {
-    grid-template-columns: 23px minmax(0, 1fr) auto 33px 12px;
+    grid-template-columns: 23px minmax(0, 1fr) auto 42px 12px;
     gap: 3px;
     padding-left: 6px;
   }

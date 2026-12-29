@@ -17,6 +17,12 @@ const norm = (s) =>
     .replace(/ø/g, 'o')
     .replace(/[^a-z0-9]/g, '');
 const labels = ['Tijd om', 'Veelgehoord', 'Bekend', 'Origineel', 'Bijzonder', 'Zeldzaam', 'Legendarisch'];
+const classic = [0, 5, 10, 15, 20, 25, 30];
+const expanded = [0, 10, 20, 35, 50, 70, 100];
+// Existing flights, including those saved before the update, keep their scale.
+function scaleFor(g) {
+  return g.scoring === 2 ? expanded : classic;
+}
 const duration = 30000;
 const original = groups.map((group) => group.filter((q) => q.id < 102));
 // Each flight gets four Dutch themes, a world trip, international popular
@@ -37,11 +43,12 @@ const current = Object.values(themes).map((ids) => ids.map((id) => questions[id]
 for (const q of questions) {
   q.entries = new Map();
   q.byId = new Map();
-  for (const [id, points, k] of q.rows) {
-    const item = q.byId.get(id) || { id, points, name: words[id] };
+  // The compiled dictionary encodes rarity in the original five-point steps.
+  for (const [id, weight, k] of q.rows) {
+    const item = q.byId.get(id) || { id, tier: weight / 5, name: words[id] };
     q.entries.set(words[k], item);
     q.byId.set(id, item);
-    if (points === 30 && !q.example) q.example = words[id];
+    if (item.tier === 6 && !q.example) q.example = words[id];
   }
   for (const v of q.byId.values()) if (!q.entries.has(norm(v.name))) q.entries.set(norm(v.name), v);
   delete q.rows;
@@ -70,7 +77,7 @@ function prepareSearch(q) {
     }
   }
   for (const [key, v] of variants) if (v) q.search.set(key, v);
-  q.completions = [...q.search].sort((a, b) => a[1].points - b[1].points);
+  q.completions = [...q.search].sort((a, b) => a[1].tier - b[1].tier);
 }
 const schedules = new Map();
 function route(day, seed, practice = '') {
@@ -187,6 +194,7 @@ function nickname(s) {
 }
 function advance(old, body, day, seed, mode, player, now) {
   const practice = mode === 'practice';
+  const scoring = practice || day >= '2026-12-30' ? 2 : 1;
   const { action, turn } = body;
   let g = old,
     feedback,
@@ -194,6 +202,7 @@ function advance(old, body, day, seed, mode, player, now) {
     completed = false;
   if (action === 'start' && (!g || (practice && body.reset))) {
     g = {
+      scoring,
       ids: route(day, seed, practice ? nonce() : ''),
       history: [],
       score: 0,
@@ -201,7 +210,8 @@ function advance(old, body, day, seed, mode, player, now) {
       ends: now + duration,
     };
   }
-  if (!g) return { view: { day, phase: 'home' } };
+  const scale = scaleFor(g || { scoring });
+  if (!g) return { view: { day, phase: 'home', scale } };
   const h = g.history;
   let changed = old !== g;
   const q = questions[g.ids[h.length]];
@@ -215,14 +225,15 @@ function advance(old, body, day, seed, mode, player, now) {
         ? { suggestion }
         : { error: action === 'complete' ? 'Typ nog wat letters.' : 'Niet herkend. Probeer iets anders!' };
     } else {
-      const points = hit?.points || 0;
+      const tier = hit?.tier || 0;
+      const points = scale[tier];
       g.score += points;
       h.push({
         tag: q.tag,
         title: q.title,
         answer: hit?.name || '',
         points,
-        label: labels[points / 5],
+        label: labels[tier],
         choice: hit?.id ?? null,
       });
       g.turn = nonce();
@@ -251,6 +262,7 @@ function advance(old, body, day, seed, mode, player, now) {
     phase,
     turn: g.turn,
     score: g.score,
+    scale,
     total: g.ids.length,
     feedback,
     history: h.map(({ choice, ...r }) => r),
@@ -262,25 +274,27 @@ function advance(old, body, day, seed, mode, player, now) {
   if (phase !== 'ask') {
     const previous = questions[g.ids[h.length - 1]];
     const examples = new Map();
-    for (const { points, name } of previous.byId.values()) {
+    for (const { tier, name } of previous.byId.values()) {
+      const points = scale[tier];
       if (!examples.has(points) || name === h.at(-1).answer)
-        examples.set(points, { points, name, label: labels[points / 5] });
+        examples.set(points, { points, name, label: labels[tier] });
     }
     view.examples = [...examples.values()].sort((a, b) => b.points - a.points);
   }
   return { view, changed, g, publish, completed };
 }
 function report(g, counts = {}, total = 0, lower = 0, best = 0) {
+  const scale = scaleFor(g);
   const breakdown = g.history.map((r, i) => {
     const q = questions[g.ids[i]];
     const rows = [];
     for (const entry of q.byId.values()) {
       const count = Number(counts[i + '-' + entry.id] || 0);
-      if (count) rows.push({ name: entry.name, points: entry.points, count });
+      if (count) rows.push({ name: entry.name, points: scale[entry.tier], count });
     }
     rows.sort((a, b) => a.count - b.count || b.points - a.points || a.name.localeCompare(b.name, 'nl'));
     const correct = rows.reduce((n, r) => n + r.count, 0);
-    const example = [...q.byId.values()].find((a) => a.points === 30 && a.id !== r.choice)?.name || q.example;
+    const example = [...q.byId.values()].find((a) => a.tier === 6 && a.id !== r.choice)?.name || q.example;
     return { example, rows, correct, mine: Number(counts[i + '-' + r.choice]) || 0 };
   });
   return {
@@ -291,4 +305,16 @@ function report(g, counts = {}, total = 0, lower = 0, best = 0) {
     percent: total > 1 ? Math.round((lower * 100) / (total - 1)) : null,
   };
 }
-module.exports = { advance, route, questions, themes, nonce, nickname, report, dayKey, norm, suggest };
+module.exports = {
+  advance,
+  route,
+  questions,
+  themes,
+  nonce,
+  nickname,
+  report,
+  dayKey,
+  norm,
+  suggest,
+  scaleFor,
+};

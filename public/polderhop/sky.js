@@ -375,7 +375,7 @@ export function panorama(canvas) {
     ctx.drawImage(plants, 0, y - round(h * 0.56));
   }
   function paint(t) {
-    const offset = round(top * (1 - camera / 210));
+    const offset = round(top * (1 - camera));
     ctx.drawImage(map, 0, offset, w, h, 0, 0, w, h);
     if (bank - offset < h + radius * 3) waterline(bank - offset, t);
     for (const [x, y] of stars) {
@@ -386,7 +386,7 @@ export function panorama(canvas) {
       rect(x, y - offset - 1, 1, 3, '#fcfff2');
     }
     ctx.globalAlpha = 1;
-    if (camera < 93) {
+    if (camera < 0.443) {
       for (let i = 0; i < 9; i++) {
         const x = ((t * 4 + 0.67 * w + i * 7) % (w + 80)) - 40,
           y = round(0.367 * h + abs(i - 4) * 3 + sin(t + i) * 1.5 + (top - offset) * 0.33);
@@ -416,10 +416,10 @@ export function panorama(canvas) {
   }
   let launch = 0;
   function burst(p) {
-    const power = launch / 30,
+    const power = launch / 6,
       x = w / 2,
       y = h * 0.49;
-    const hue = launch === 30 ? '#ffd352' : launch === 25 ? '#ffa3d8' : '#c7a2ff';
+    const hue = launch === 6 ? '#ffd352' : launch === 5 ? '#ffa3d8' : '#c7a2ff';
     const palette = ['#fff5cd', hue, '#fffef3', hue, '#ff9348'];
     const speed = clamp((p - 0.1) * 5) * clamp((0.88 - p) * 3);
     ctx.globalAlpha = speed * 0.9;
@@ -447,7 +447,7 @@ export function panorama(canvas) {
         palette[i % 5],
       );
     }
-    for (let j = 0; j < (launch === 30 ? 3 : 1); j++) {
+    for (let j = 0; j < (launch === 6 ? 3 : 1); j++) {
       const age = clamp((p - [0.1, 0.38, 0.48][j]) * 1.94);
       if (!age || age === 1) continue;
       const ox = x + [0, -0.25, 0.25][j] * w,
@@ -492,14 +492,14 @@ export function panorama(canvas) {
     debounce = setTimeout(resize, 90);
   });
   reduced.addEventListener('change', restart);
-  return (score, animate) => {
-    if (score === goal && !animate && launch) return;
-    launch = animate >= 20 && !reduced.matches ? animate : 0;
+  return (progress, level) => {
+    if (progress === goal && !level && launch) return;
+    launch = level >= 4 && !reduced.matches ? level : 0;
     from = camera;
-    goal = score;
+    goal = progress;
     start = performance.now();
-    if (!animate || reduced.matches) {
-      camera = from = score;
+    if (!level || reduced.matches) {
+      camera = from = progress;
       paint(reduced.matches ? 0 : last * 0.001);
     }
   };

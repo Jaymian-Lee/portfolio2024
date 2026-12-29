@@ -1,6 +1,6 @@
 'use strict';
 const { createHash } = require('node:crypto');
-const { advance, nonce, dayKey, report } = require('./game');
+const { advance, nonce, dayKey, report, scaleFor } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const hits = new Map();
@@ -134,16 +134,21 @@ module.exports = async function polderhop(req, res) {
 };
 async function stats(prefix, g) {
   const all = prefix + 'all';
-  // Count each possible score without fetching individual player IDs.
+  const size = (scaleFor(g).at(-1) * g.ids.length) / 5 + 1;
+  // New flights count scores atomically with answers. Earlier days only
+  // have the sorted set, so keep the old query for their distribution.
+  const histogram = g.scoring === 2;
   const [raw, leaders, ...buckets] = await kvPipeline([
     ['HGETALL', prefix + 'counts'],
     ['ZRANGE', prefix + 'board', '0', '9', 'REV', 'WITHSCORES'],
-    ...Array.from({ length: 43 }, (_, i) => ['ZCOUNT', all, String(i * 5), String(i * 5)]),
+    ...Array.from({ length: histogram ? 0 : size }, (_, i) => ['ZCOUNT', all, String(i * 5), String(i * 5)]),
   ]);
   const counts = Array.isArray(raw)
     ? Object.fromEntries(Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i], raw[2 * i + 1]]))
     : raw || {};
-  const distribution = buckets.map(Number);
+  const distribution = histogram
+    ? Array.from({ length: size }, (_, i) => Number(counts['score:' + i * 5] || 0))
+    : buckets.map(Number);
   const total = distribution.reduce((n, count) => n + count, 0);
   const lower = distribution.slice(0, g.score / 5).reduce((n, count) => n + count, 0);
   const info = report(g, counts, total, lower, Math.max(0, distribution.findLastIndex(Boolean) * 5));

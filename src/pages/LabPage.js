@@ -56,7 +56,7 @@ const projects = {
       category: 'games',
       badge: 'Daily Quiz',
       logo: '/polderhop/balloon.webp',
-      description: 'Vlieg met je kikker boven Nederland. Zeven vragen per dag, tot 30 punten per antwoord. Hoe hoog kom jij?',
+      description: 'Vlieg met je kikker boven Nederland. Zeven vragen per dag, tot 100 punten per antwoord. Hoe hoog kom jij?',
       tags: ['NL', 'Pixel art', 'Leaderboard']
     },
     {

@@ -38,7 +38,7 @@ function icon() {
     '"/></svg>';
 }
 icon();
-function effect(type, points = 0) {
+function effect(type, level = 0) {
   if (!sound || !window.AudioContext) return;
   try {
     ctx ??= new AudioContext();
@@ -46,7 +46,7 @@ function effect(type, points = 0) {
     const o = ctx.createOscillator(),
       gain = ctx.createGain(),
       t = ctx.currentTime;
-    if (points >= 20) {
+    if (level >= 4) {
       const samples = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const data = samples.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -59,7 +59,7 @@ function effect(type, points = 0) {
       filter.frequency.exponentialRampToValueAtTime(2200, t + 0.45);
       filter.frequency.exponentialRampToValueAtTime(250, t + 0.94);
       volume.gain.setValueAtTime(0.001, t);
-      volume.gain.exponentialRampToValueAtTime(points * 0.007, t + 0.29);
+      volume.gain.exponentialRampToValueAtTime(level * 0.035, t + 0.29);
       volume.gain.exponentialRampToValueAtTime(0.001, t + 0.97);
       wind.connect(filter).connect(volume).connect(ctx.destination);
       wind.start(t);
@@ -131,26 +131,33 @@ positionPilot.observe(pilot);
 positionPilot.observe(koos);
 const escapeText = (v) => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const number = (n) => n.toLocaleString('nl-NL');
-const points = [5, 10, 15, 20, 25, 30];
+// The server chooses a single scale for the entire flight, including resumed games.
+const scale = () => (mode === 'practice' ? state : daily)?.scale ?? [0, 5, 10, 15, 20, 25, 30];
+const tier = (points) => scale().indexOf(points);
+const maximum = () => scale().at(-1);
+const ceiling = () => maximum() * 7;
 const alt = (s) => number(s.score * 10) + ' m';
 const ascend = panorama($('#land'));
-const zone = (score) =>
-  score < 15
+const zone = (score) => {
+  const progress = score / ceiling();
+  return progress < 0.07
     ? 'De polder'
-    : score < 45
+    : progress < 0.21
       ? 'Wolkenzee'
-      : score < 76
+      : progress < 0.36
         ? 'Avondrood'
-        : score < 105
+        : progress < 0.5
           ? 'Maanlicht'
-          : score < 151
+          : progress < 0.72
             ? 'Noorderlicht'
-            : score < 185
+            : progress < 0.88
               ? 'Sterrenhemel'
               : 'De Melkweg';
-function fly(s, earned) {
-  ascend(s.score, earned);
-  world.style.setProperty('--height', s.score / 210);
+};
+function fly(s, earned = 0) {
+  const level = tier(earned);
+  ascend(s.score / ceiling(), level);
+  world.style.setProperty('--height', s.score / ceiling());
   $('#zone').textContent = zone(s.score);
   $('#altitude').textContent = alt(s);
   pilot.querySelector('b')?.remove();
@@ -159,13 +166,13 @@ function fly(s, earned) {
   if (earned) {
     void pilot.offsetWidth;
     pilot.classList.add('rise');
-    if (earned >= 20) {
+    if (level >= 4) {
       pilot.classList.add('boost');
-      pilot.dataset.tier = earned;
-      pilot.style.setProperty('--power', earned / 30);
+      pilot.dataset.tier = level;
+      pilot.style.setProperty('--power', level / 6);
     }
     const b = document.createElement('b');
-    b.textContent = '+' + earned * 10 + ' m';
+    b.textContent = '+' + number(earned * 10) + ' m';
     pilot.append(b);
   }
 }
@@ -192,7 +199,7 @@ function home() {
       ${btn('practice', 'Vrij oefenen', 'practice')}
     </div></div>`;
 }
-const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][points / 5];
+const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][tier(points)];
 function hud(s) {
   const n = s.history.length,
     asking = s.phase === 'ask',
@@ -200,7 +207,7 @@ function hud(s) {
   const dots = Array.from({ length: s.total }, (_, i) => {
     const r = s.history[i];
     return r
-      ? `<i data-tier="${r.points}" title="${r.label}">${symbol(r.points)}</i>`
+      ? `<i data-tier="${tier(r.points)}" title="${r.label}">${symbol(r.points)}</i>`
       : `<i class="${i === n && asking ? 'active' : ''}"></i>`;
   }).join('');
   return `<section class="panel card">
@@ -336,19 +343,22 @@ function feedback(f) {
 function result(s) {
   const r = s.history.at(-1),
     v = r.points;
-  react(v >= 20 ? 'rare' : v ? 'win' : 'timeout', v >= 20 ? 1850 : 1400);
+  const level = tier(v);
+  react(level >= 4 ? 'rare' : v ? 'win' : 'timeout', level >= 4 ? 1850 : 1400);
   main.innerHTML =
     hud(s) +
-    `<section class="panel dock result" data-tier="${v}" aria-live="polite">
+    `<section class="panel dock result" data-tier="${level}" aria-live="polite">
     <div class="rating"><strong>${badge(v ? 'medal' : 'hourglass')}${r.label}</strong><span>+${v} pt</span></div>
-    <p>${v ? `<b>${escapeText(r.answer)}</b> · Je stijgt ${v * 10} meter!` : 'Je blijft op ' + alt(s) + '.'}</p>
-    <div class="samples" aria-label="Voorbeelden per zeldzaamheid">${(s.examples || [])
+    <p>${v ? `<b>${escapeText(r.answer)}</b> · Je stijgt ${number(v * 10)} meter!` : 'Je blijft op ' + alt(s) + '.'}</p>
+    <div class="samples" style="--ticks:${maximum() === 30 ? 6 : 10}" aria-label="Voorbeelden per zeldzaamheid">${(
+      s.examples || []
+    )
       .map(
         (x) => `
-      <div data-tier="${x.points}" class="${v === x.points ? 'selected' : ''}">
+      <div data-tier="${tier(x.points)}" class="${v === x.points ? 'selected' : ''}">
         <span>${symbol(x.points)} <i>${x.label}</i></span>
         <span>${escapeText(x.name)}${v === x.points ? ' (jij)' : ''}</span>
-        <em style="--pct:${(x.points / 30) * 100}%"></em>
+        <em style="--pct:${(x.points / maximum()) * 100}%"></em>
         <b>${x.points} pt</b>
       </div>`,
       )
@@ -365,14 +375,14 @@ function details(s, r, i) {
     ? d.rows.filter((x) => x.count === d.rows[0].count).map((x) => escapeText(x.name))
     : [];
   return (
-    `<details data-tier="${r.points}"><summary><span class="stop">${i + 1}</span><span class="reply"><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
+    `<details data-tier="${tier(r.points)}"><summary><span class="stop">${i + 1}</span><span class="reply"><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
       <span class="badge">${symbol(r.points)} ${r.label}</span><b>+${r.points}</b></summary><article><h4>` +
     r.title +
     '</h4><p>' +
     r.label +
     ' · ' +
     r.points +
-    ' van 30 punten</p>' +
+    ` van ${maximum()} punten</p>` +
     (n && r.answer
       ? '<p>Jouw antwoord · ' +
         (n === 1
@@ -380,7 +390,7 @@ function details(s, r, i) {
           : d.mine + ' van de ' + n + ' spelers (' + pct(d.mine) + '%).') +
         '</p>'
       : '') +
-    '<p><strong>Voor 30 punten</strong> · ' +
+    `<p><strong>Voor ${maximum()} punten</strong> · ` +
     escapeText(d.example) +
     '</p>' +
     (text.length
@@ -422,10 +432,15 @@ function chart(report, score) {
   const values = report.distribution;
   if (!values) return '';
   const avg = Math.round(values.reduce((sum, n, i) => sum + n * i * 5, 0) / report.total);
-  const max = Math.max(1, ...values);
+  // Group neighboring scores on the wider scale so each column stays visible on phones.
+  const step = Math.ceil(values.length / 50);
+  const bins = Array.from({ length: Math.ceil(values.length / step) }, (_, i) =>
+    values.slice(i * step, (i + 1) * step).reduce((a, b) => a + b, 0),
+  );
+  const max = Math.max(1, ...bins);
   return `<div class="chart" role="img" aria-label="Jouw score ${score}, gemiddelde ${avg}, hoogste score ${report.best}"><div>
-    ${values.map((n, i) => `<i title="${i * 5} pt · ${n}×" class="${i * 5 === score ? 'yourScore' : ''}" style="height:${(n / max) * 100}%"></i>`).join('')}
-    </div><small>0<span>Gemiddeld ${avg} pt</span>210</small></div>`;
+    ${bins.map((n, i) => `<i title="${i * step * 5}${step === 1 ? '' : '–' + Math.min(ceiling(), ((i + 1) * step - 1) * 5)} pt · ${n}×" class="${i === Math.floor(score / (5 * step)) ? 'yourScore' : ''}" style="height:${(n / max) * 100}%"></i>`).join('')}
+    </div><small>0<span>Gemiddeld ${avg} pt</span>${ceiling()}</small></div>`;
 }
 function rankings(rows) {
   return rows
@@ -471,7 +486,7 @@ function finish(s) {
   main.innerHTML = `<div class="summary">
     <section class="panel finalCard">
       <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
-      <div class="total">${s.score}<small>/ 210 pt</small><span>${badge('balloon')}${alt(s)}</span></div>
+      <div class="total">${s.score}<small>/ ${ceiling()} pt</small><span>${badge('balloon')}${alt(s)}</span></div>
       <div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
       <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
       <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
@@ -531,7 +546,7 @@ async function send(action, extra = {}) {
     const gain = moved ? s.history.at(-1)?.points : 0;
     world.className = s.phase === 'finish' && !moved ? 'final' : 'flying';
     fly(s, gain);
-    if (moved) effect(gain ? 'jump' : 'miss', gain);
+    if (moved) effect(gain ? 'jump' : 'miss', tier(gain));
     else if (action !== 'status') effect();
     if (s.phase === 'ask') {
       s.remaining = Math.max(0, s.remaining - (performance.now() - t) / 2);
@@ -568,8 +583,11 @@ $('#help').onclick = () => {
   boardVersion++;
   dialog(
     'Hoe vlieg je?',
-    `<ol><li>Iedereen krijgt dezelfde zeven dagvragen. De meeste gaan over Nederland. Tussendoor kom je ook wereldsteden, series en andere onderwerpen tegen. Je hebt <b>30 seconden</b> per vraag.</li><li>Een goed antwoord telt meteen. Bij rood probeer je het gewoon opnieuw. Alleen als de tijd op is, krijg je nul punten.</li><li>Na twee letters kun je op een suggestie tikken of <b>Tab</b> gebruiken. Bij een typefout stelt Enter een verbetering voor. Druk nog eens op Enter om die te versturen.</li><li>Hoe minder voor de hand liggend, hoe hoger. Eén punt is tien meter. De top ligt op <b>2.100 meter</b>.</li></ol><div class="raritybar">` +
-      points.map((n) => '<b data-tier="' + n + '">' + n + '</b>').join('') +
+    `<ol><li>Iedereen krijgt dezelfde zeven dagvragen. De meeste gaan over Nederland. Tussendoor kom je ook wereldsteden, series en andere onderwerpen tegen. Je hebt <b>30 seconden</b> per vraag.</li><li>Een goed antwoord telt meteen. Bij rood probeer je het gewoon opnieuw. Alleen als de tijd op is, krijg je nul punten.</li><li>Na twee letters kun je op een suggestie tikken of <b>Tab</b> gebruiken. Bij een typefout stelt Enter een verbetering voor. Druk nog eens op Enter om die te versturen.</li><li>Hoe zeldzamer je antwoord, hoe hoger je vliegt. Je verdient <b>${scale()[1]} tot ${maximum()} punten</b> per goed antwoord. Elk punt is tien meter. Haal jij <b>${number(ceiling() * 10)} meter</b>?</li></ol><div class="raritybar">` +
+      scale()
+        .slice(1)
+        .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
+        .join('') +
       `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Een cookie onthoudt je speler-ID. We bewaren je spel, tellingen en score acht dagen na de laatste wijziging. Alleen als je zelf een naam kiest en je score plaatst, verschijnt die in het klassement. Geluid en je naam onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
@@ -603,13 +621,13 @@ async function board(yesterday = false) {
 $('#board').onclick = () => board();
 
 async function share() {
-  const tiles = state.history.map((r) => ['⬜', '🟫', '🟩', '🟦', '🟪', '🟥', '🟨'][r.points / 5]).join('');
+  const tiles = state.history.map((r) => ['⬜', '🟫', '🟩', '🟦', '🟪', '🟥', '🟨'][tier(r.points)]).join('');
   const text =
     '🐸 Polderhop · ' +
     (mode === 'practice' ? 'Oefenvlucht' : dateLabel(state.day)) +
     ' · ' +
     state.score +
-    '/210 pt · ' +
+    `/${ceiling()} pt · ` +
     alt(state) +
     '\n' +
     tiles +

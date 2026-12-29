@@ -75,6 +75,7 @@ if ARGV[3] ~= '' then
 end
 if ARGV[5] ~= '' then
  if redis.call('ZADD',KEYS[3],'NX',ARGV[6],ARGV[5]) == 1 then
+  redis.call('HINCRBY',KEYS[4],'score:'..ARGV[6],1)
   for i=7,#ARGV do redis.call('HINCRBY',KEYS[4],ARGV[i],1) end
   redis.call('EXPIRE',KEYS[3],691200)
   redis.call('EXPIRE',KEYS[4],691200)
