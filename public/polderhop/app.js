@@ -1,4 +1,5 @@
 import { panorama } from './sky.js';
+import { pilotAnimator } from './pilot.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
   modal = $('dialog'),
@@ -105,6 +106,8 @@ async function api(action, extra = {}) {
   return r.json();
 }
 const pilot = $('#pilot');
+const koos = $('#koos');
+const react = pilotAnimator(koos);
 // Keep the balloon near the horizon as the height of both panels changes.
 // On phones the software keyboard may cover part of the layout viewport.
 function fitScreen() {
@@ -115,11 +118,17 @@ function fitScreen() {
 }
 window.visualViewport?.addEventListener('resize', fitScreen);
 fitScreen();
-new ResizeObserver(() => {
-  const margin = pilot.clientHeight * 0.5 - pilot.querySelector('img').clientHeight * 0.5 - 12;
+const positionPilot = new ResizeObserver(() => {
+  const clearance = (pilot.clientHeight - koos.clientHeight) / 2;
+  const margin = clearance - 12;
   const shift = world.clientHeight * 0.49 - pilot.offsetTop - pilot.clientHeight * 0.5;
-  pilot.style.translate = '0 ' + (margin > 0 ? Math.max(-margin, Math.min(margin, shift)) : 0) + 'px';
-}).observe(pilot);
+  const offset = margin > 0 ? Math.max(-margin, Math.min(margin, shift)) : 0;
+  pilot.style.translate = '0 ' + offset + 'px';
+  // Allow for the stretch at the peak of the launch, even on a short screen.
+  pilot.style.setProperty('--lift', Math.max(0, clearance + offset - koos.clientHeight * 0.16 - 3) + 'px');
+});
+positionPilot.observe(pilot);
+positionPilot.observe(koos);
 const escapeText = (v) => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const number = (n) => n.toLocaleString('nl-NL');
 const points = [5, 10, 15, 20, 25, 30];
@@ -162,6 +171,7 @@ function fly(s, earned) {
 }
 function home() {
   clearInterval(timer);
+  react('home');
   mode = 'daily';
   world.className = '';
   fly({ score: 0 });
@@ -240,6 +250,7 @@ function preview(input, turn) {
   }, 230);
 }
 function ask(s) {
+  react('ask');
   main.innerHTML =
     hud(s) +
     `<section class="panel dock">
@@ -249,6 +260,7 @@ function ask(s) {
     bar = $('.meter i');
   input.focus({ preventScroll: true });
   input.oninput = () => {
+    react('type', 720);
     input.removeAttribute('aria-invalid');
     $('.ask').className = 'ask';
     $('#message').className = '';
@@ -275,11 +287,14 @@ function ask(s) {
     send('answer', { answer: input.value });
   };
   deadline = performance.now() + s.remaining;
+  let warned = false;
   function tick() {
     const time = Math.max(0, deadline - performance.now());
     $('#clock').textContent = Math.ceil(time / 1000) + ' s';
     bar.style.transform = 'scaleX(' + time / 30000 + ')';
     if (time < 6500) {
+      if (!warned) react('hurry', 1600);
+      warned = true;
       bar.style.background = '#f36540';
       $('#clock').className = 'urgent';
     }
@@ -300,6 +315,7 @@ function feedback(f) {
   form.className = 'ask';
   void form.offsetWidth;
   if (f.suggestion) {
+    react('hint', 950);
     input.removeAttribute('aria-invalid');
     input.value = f.suggestion;
     msg.textContent = 'Bedoel je dit? Druk op Enter of Vlieg!';
@@ -307,6 +323,7 @@ function feedback(f) {
     form.classList.add('fix');
     effect();
   } else {
+    react('miss', 760);
     input.setAttribute('aria-invalid', 'true');
     msg.textContent = f.error;
     msg.className = 'alert';
@@ -319,6 +336,7 @@ function feedback(f) {
 function result(s) {
   const r = s.history.at(-1),
     v = r.points;
+  react(v >= 20 ? 'rare' : v ? 'win' : 'timeout', v >= 20 ? 1850 : 1400);
   main.innerHTML =
     hud(s) +
     `<section class="panel dock result" data-tier="${v}" aria-live="polite">
@@ -419,12 +437,15 @@ function rankings(rows) {
 }
 function arrive(s) {
   function showScore() {
+    koos.disabled = false;
     world.className = 'final';
     finish(s);
     window.scrollTo(0, 0);
   }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return showScore();
   world.className = 'flying arrival';
+  koos.disabled = true;
+  react('hello', 2400);
   main.innerHTML = `<button class="panorama" aria-label="Ga naar de uitslag">
     <span>${zone(s.score)}<strong>${alt(s)} · ${s.score} pt</strong></span>
     <small>Tik om over te slaan</small>
