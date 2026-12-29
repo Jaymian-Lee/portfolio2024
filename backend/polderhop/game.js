@@ -19,7 +19,21 @@ const norm = (s) =>
 const labels = ['Tijd om', 'Veelgehoord', 'Bekend', 'Origineel', 'Bijzonder', 'Zeldzaam', 'Legendarisch'];
 const duration = 30000;
 const original = groups.map((group) => group.filter((q) => q.id < 102));
-const current = groups.map((group) => group.filter((q) => !q.retired));
+// Each flight gets four Dutch themes, a world trip, international popular
+// culture and one everyday question. Keep the original groups for saved days.
+const themes = {
+  people: [0, 1, 2, 3, 4, 5, 6, 102],
+  places: [103, 104, 105, 106, 107, 108, 109, 110, 111],
+  culture: [49, 86, 88, 89, 90, 125, 126, 144],
+  polder: [79, 80, 82, 85, 87, 97, 128, 140, 143, 145],
+  world: [58, 72, 112, 113, 114, 115, 116, 117, 118, 119],
+  pop: [73, 75, 76, 77, 78, 93, 123, 135, 141, 142],
+  everyday: [
+    81, 83, 84, 91, 92, 94, 95, 96, 98, 120, 121, 122, 124, 127, 129, 130, 131, 132, 133, 134, 136, 137, 138,
+    139,
+  ],
+};
+const current = Object.values(themes).map((ids) => ids.map((id) => questions[id]));
 for (const q of questions) {
   q.entries = new Map();
   q.byId = new Map();
@@ -45,7 +59,7 @@ function prepareSearch(q) {
     if (first.length >= 5 && first !== norm(title) && !q.firstWords.has(first))
       q.firstWords.set(first, v.name);
     const choices = [title, title.replace(/\s+en\s+|&/gi, ''), title.replace(/&/g, ' en ')];
-    if (q.id <= 6 || q.id === 102 || q.id === 126) {
+    if (q.id <= 6 || q.id === 102 || q.id === 126 || q.id === 141) {
       const last = title.split(' ').at(-1);
       if (norm(last).length >= 4) choices.push(last);
     }
@@ -60,34 +74,48 @@ function prepareSearch(q) {
 }
 const schedules = new Map();
 function route(day, seed, practice = '') {
-  const index = Date.parse(day) / 86400000;
+  const shuffle = (ids) => ids.sort((a, b) => hash(day + practice + a) - hash(day + practice + b));
+  if (practice) {
+    const daily = new Set(route(day, seed));
+    return shuffle(
+      current.map((group, i) => {
+        const options = group.filter((q) => !daily.has(q.id));
+        return options[hash(practice + i) % options.length].id;
+      }),
+    );
+  }
   // Keep the live day consistent for people joining before and after deployment.
-  const legacy = day <= '2026-12-29';
+  const start = '2026-12-30';
+  const legacy = day < start;
+  const index = (Date.parse(day) - (legacy ? 0 : Date.parse(start))) / 86400000;
   const pool = legacy ? original : current;
-  const previous = day === '2026-12-30' ? route('2026-12-29', seed) : [];
   // A different order per lap prevents small categories from repeating as a set.
   const selected = pool.map((g, i) => {
-    const offset = index + i * 3,
+    const offset = legacy ? index + i * 3 : index,
       lap = Math.floor(offset / g.length);
-    const key = (legacy ? '' : 'open-') + seed + '-' + i + '-' + lap;
+    const keyFor = (n) => (legacy ? '' : 'mix-') + seed + '-' + i + '-' + n;
+    const key = keyFor(lap);
     if (!schedules.has(key)) {
       if (schedules.size > 80) schedules.clear();
-      const order = g.map((q) => q.id).sort((a, b) => hash(key + '-' + a) - hash(key + '-' + b));
-      // Alternate boundary pools so yesterday's prompt never starts a new lap.
-      const last = lap % 2 === 0 ? 0 : 1,
-        blocked = 1 - last;
-      order.push(...order.splice(order.indexOf(g[last].id), 1));
-      if (order[0] === g[blocked].id) order.unshift(...order.splice(1, 1));
+      const orderFor = (key) => g.map((q) => q.id).sort((a, b) => hash(key + '-' + a) - hash(key + '-' + b));
+      const order = orderFor(key);
+      if (legacy) {
+        const last = lap % 2 === 0 ? 0 : 1;
+        order.push(...order.splice(order.indexOf(g[last].id), 1));
+        if (order[0] === g[1 - last].id) order.unshift(...order.splice(1, 1));
+      } else {
+        // Keep the last question in place, so the next lap can reproduce
+        // yesterday's choice without iterating through all earlier laps.
+        const blocked = lap === 0 ? route('2026-12-29', seed) : [orderFor(keyFor(lap - 1)).at(-1)];
+        const first = order.findIndex((id) => !blocked.includes(id));
+        if (first > 0) order.unshift(...order.splice(first, 1));
+      }
       schedules.set(key, order);
     }
     const order = schedules.get(key);
-    let id = order[offset % g.length];
-    if (previous.includes(id)) id = order[(offset + g.length - 1) % g.length];
-    if (!practice) return id;
-    const rest = current[i].filter((q) => q.id !== id);
-    return rest[hash(practice + i) % rest.length].id;
+    return order[offset % g.length];
   });
-  return selected.sort((a, b) => hash(day + practice + a) - hash(day + practice + b));
+  return shuffle(selected);
 }
 // Bounded edit distance, including a swap of two neighbouring letters.
 function distance(a, b, limit) {
@@ -263,4 +291,4 @@ function report(g, counts = {}, total = 0, lower = 0, best = 0) {
     percent: total > 1 ? Math.round((lower * 100) / (total - 1)) : null,
   };
 }
-module.exports = { advance, route, questions, nonce, nickname, report, dayKey, norm, suggest };
+module.exports = { advance, route, questions, themes, nonce, nickname, report, dayKey, norm, suggest };

@@ -169,3 +169,54 @@ test('broad daily and practice pools include familiar current answers', () => {
     assert.ok(res.view.score > 0, input);
   }
 });
+
+test('Dutch majority and two international themes on every daily and practice flight', () => {
+  const { themes } = require('../backend/polderhop/game');
+  const pools = Object.values(themes);
+  const active = questions.filter((q) => !q.retired).map((q) => q.id);
+  assert.deepEqual(
+    pools.flat().sort((a, b) => a - b),
+    active,
+  );
+  assert.deepEqual(route(day, 'seed'), [88, 75, 36, 94, 61, 80, 6]);
+  const start = Date.parse('2026-12-30');
+  for (const seed of ['seed', 'new-site', 'another-seed']) {
+    const seen = new Set();
+    let previous = route(day, seed);
+    for (let n = 0; n < 366; n++) {
+      const date = new Date(start + n * 86400000).toISOString().slice(0, 10);
+      const daily = route(date, seed),
+        practice = route(date, seed, 'try-' + n);
+      for (const pool of pools) {
+        for (const flight of [daily, practice]) {
+          assert.equal(flight.filter((id) => pool.includes(id)).length, 1);
+        }
+      }
+      assert.ok(daily.every((id) => !previous.includes(id)));
+      assert.ok(practice.every((id) => !daily.includes(id)));
+      daily.forEach((id) => seen.add(id));
+      previous = daily;
+    }
+    assert.equal(seen.size, active.length);
+  }
+});
+test('International and local answers share the normal spelling and rarity rules', () => {
+  for (const [id, answer, display] of [
+    [141, 'Beyonce', 'Beyoncé'],
+    [141, 'The Weeknd', 'The Weeknd'],
+    [141, 'The Common Linnets', 'The Common Linnets'],
+    [142, 'GOT', 'Game of Thrones'],
+    [142, 'GTST', 'Goede Tijden Slechte Tijden'],
+    [142, 'Money Heist', 'La Casa de Papel'],
+    [143, 'blokjes kaas', 'Blokje kaas'],
+    [144, 'O zo snel', 'Ozosnel'],
+    [145, 'Game Boy', 'Game Boy'],
+  ]) {
+    const { g } = run(null, { action: 'start' });
+    g.ids[0] = id;
+    const { view } = run(g, { action: 'answer', turn: g.turn, answer });
+    assert.equal(view.history[0]?.answer, display, answer);
+    assert.ok(view.score >= 5 && view.score <= 30);
+    assert.equal(view.score, questions[id].entries.get(norm(display)).points);
+  }
+});
