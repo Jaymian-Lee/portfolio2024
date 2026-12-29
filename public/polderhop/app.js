@@ -3,8 +3,10 @@ const $ = (s) => document.querySelector(s);
 const main = $('main'),
   modal = $('dialog'),
   world = $('#world');
+const badge = (name) => `<svg class="sprite" aria-hidden="true"><use href="badges.svg#${name}"/></svg>`;
+const actionIcons = { daily: 'balloon', practice: 'plane', board: 'cup' };
 const btn = (a, label, c = '') =>
-  '<button type="button" class="' + c + '" data-action="' + a + '">' + label + '</button>';
+  `<button type="button" class="${c}" data-action="${a}">${actionIcons[a] ? badge(actionIcons[a]) : ''}${label}</button>`;
 const dateLabel = (day) =>
   new Date(day + 'T12:00Z')
     .toLocaleDateString('nl-NL', {
@@ -175,8 +177,8 @@ function home() {
     <p>Hoe zeldzamer je antwoord, hoe hoger je vliegt.</p>
     </div>
     <div class="menu panel">
-      <div class="tag">7 vragen <span>✦</span> 30 seconden per vraag</div>
-      ${btn('daily', '<span aria-hidden="true">▶</span>' + label, 'primary')}
+      <div class="tag">7 vragen ${badge('tulip')} 30 seconden per vraag</div>
+      ${btn('daily', label, 'primary')}
       ${btn('practice', 'Vrij oefenen', 'practice')}
     </div></div>`;
 }
@@ -320,7 +322,7 @@ function result(s) {
   main.innerHTML =
     hud(s) +
     `<section class="panel dock result" data-tier="${v}" aria-live="polite">
-    <div class="rating"><strong>${symbol(v)} ${r.label}</strong><span>+${v} pt</span></div>
+    <div class="rating"><strong>${badge(v ? 'medal' : 'hourglass')}${r.label}</strong><span>+${v} pt</span></div>
     <p>${v ? `<b>${escapeText(r.answer)}</b> · Je stijgt ${v * 10} meter!` : 'Je blijft op ' + alt(s) + '.'}</p>
     <div class="samples" aria-label="Voorbeelden per zeldzaamheid">${(s.examples || [])
       .map(
@@ -345,7 +347,7 @@ function details(s, r, i) {
     ? d.rows.filter((x) => x.count === d.rows[0].count).map((x) => escapeText(x.name))
     : [];
   return (
-    `<details data-tier="${r.points}"><summary><span><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
+    `<details data-tier="${r.points}"><summary><span class="stop">${i + 1}</span><span class="reply"><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
       <span class="badge">${symbol(r.points)} ${r.label}</span><b>+${r.points}</b></summary><article><h4>` +
     r.title +
     '</h4><p>' +
@@ -354,7 +356,11 @@ function details(s, r, i) {
     r.points +
     ' van 30 punten</p>' +
     (n && r.answer
-      ? '<p>Jouw antwoord · ' + d.mine + ' van de ' + n + ' spelers (' + pct(d.mine) + '%).</p>'
+      ? '<p>Jouw antwoord · ' +
+        (n === 1
+          ? 'Jij bent de eerste speler vandaag.'
+          : d.mine + ' van de ' + n + ' spelers (' + pct(d.mine) + '%).') +
+        '</p>'
       : '') +
     '<p><strong>Voor 30 punten</strong> · ' +
     escapeText(d.example) +
@@ -443,8 +449,8 @@ function finish(s) {
       : '<form class="publish"><input name="name" aria-label="Je spelersnaam" placeholder="Je spelersnaam" maxlength="18" minlength="2" required autocomplete="nickname"><button class="primary">Plaats score</button></form><small>Je naam wordt zichtbaar in het dagklassement.</small>';
   main.innerHTML = `<div class="summary">
     <section class="panel finalCard">
-      <div class="tag">${d ? 'Dagvlucht' : 'Oefenvlucht'} · ${dateLabel(s.day)}</div>
-      <div class="total">${s.score}<small>/ 210 pt</small><span>${alt(s)}</span></div>
+      <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
+      <div class="total">${s.score}<small>/ 210 pt</small><span>${badge('balloon')}${alt(s)}</span></div>
       <div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
       <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
       <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
@@ -452,7 +458,7 @@ function finish(s) {
     </section>
     <aside class="panel">
       ${publish}
-      <h3>${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
+      <h3 class="logTitle">${badge('cup')}${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
       <h2>${d ? `#${place} van ${number(total)}` : `${s.history.filter((x) => x.points).length} van 7 goed`}</h2>
       <p class="comparison">${d ? comparison : 'Oefenen telt niet mee voor het klassement.'}</p>
       ${d ? chart(s.report, s.score) : ''}
@@ -529,7 +535,8 @@ async function send(action, extra = {}) {
   }
 }
 function dialog(title, content) {
-  $('dialog section').innerHTML = '<h2 id="modal-title">' + title + '</h2>' + content;
+  $('dialog section').innerHTML =
+    '<h2 id="modal-title">' + badge(title === 'Klassement' ? 'cup' : 'balloon') + title + '</h2>' + content;
   if (!modal.open) modal.showModal();
 }
 $('#close').onclick = () => modal.close();
