@@ -414,12 +414,69 @@ export function panorama(canvas) {
     }
     ctx.globalAlpha = 1;
   }
+  let launch = 0;
+  function burst(p) {
+    const power = launch / 30,
+      x = w / 2,
+      y = h * 0.49;
+    const hue = launch === 30 ? '#ffd352' : launch === 25 ? '#ffa3d8' : '#c7a2ff';
+    const palette = ['#fff5cd', hue, '#fffef3', hue, '#ff9348'];
+    const speed = clamp((p - 0.1) * 5) * clamp((0.88 - p) * 3);
+    ctx.globalAlpha = speed * 0.9;
+    // Nearer streaks cross the screen much faster than the distant stars.
+    for (let i = 0; i < 95 * power; i++) {
+      const u = (i * 0.618034) % 1,
+        z = (i * 0.3819) % 1;
+      const px = u * w;
+      if (abs(px - x) < h * 0.06) continue;
+      const py = ((i * 0.137 + p * (2 + 5 * z) * power) % 1) * h;
+      ctx.globalAlpha = speed * (0.16 + 0.62 * z);
+      rect(px, py, 1 + Number(i % 13 === 0), 1 + h * 0.17 * speed * z, palette[i % 5]);
+    }
+    // Burner plume and embers follow the basket.
+    ctx.globalAlpha = speed;
+    glow(x, y + h * 0.06, h * 0.16, hue + 'b0');
+    for (let i = 0; i < 56 * power; i++) {
+      const life = (i * 0.431 + p * 3) % 1;
+      ctx.globalAlpha = (1 - life) * speed;
+      rect(
+        x + sin(i * 31) * (3 + life * h * 0.07),
+        y + h * (0.01 + 0.28 * life),
+        2,
+        3 + life * 6,
+        palette[i % 5],
+      );
+    }
+    for (let j = 0; j < (launch === 30 ? 3 : 1); j++) {
+      const age = clamp((p - [0.1, 0.38, 0.48][j]) * 1.94);
+      if (!age || age === 1) continue;
+      const ox = x + [0, -0.25, 0.25][j] * w,
+        oy = y - [0, 0.073, 0.03][j] * h;
+      const radius = (1 - (1 - age) ** 3) * h * power * (j === 0 ? 0.34 : 0.18);
+      for (let i = 0; i < 64; i++) {
+        const angle = i * 2.39996,
+          d = radius * (0.37 + ((i * 31) % 63) / 100);
+        const sx = cos(angle) * d,
+          sy = sin(angle) * d;
+        const py = oy + age * age * h * 0.16;
+        ctx.globalAlpha = (1 - age) ** 1.5;
+        line(ox + sx, py + sy, ox + sx * 0.88, py + sy * 0.88, palette[i % 5]);
+        ctx.globalAlpha = 1 - age * age;
+        rect(ox + sx, py + sy, 2, 2, palette[(i + 2) % 5]);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
   function draw(now) {
-    if (now - last >= (camera === goal ? 65 : 30) || reduced.matches) {
+    if (now - last >= (launch ? 15 : camera === goal ? 65 : 30) || reduced.matches) {
       last = now;
-      const p = reduced.matches ? 1 : clamp((now - start) / 1480);
-      camera = p === 1 ? goal : from + ((goal - from) * (1 - cos(p * PI))) / 2;
+      const p = reduced.matches ? 1 : clamp((now - start) / (launch ? 1850 : 1480));
+      const travel = launch ? clamp((p - 0.11) * 1.3) : p;
+      const fraction = launch ? 1 - (1 - travel * travel) ** 4 : (1 - cos(p * PI)) / 2;
+      camera = p === 1 ? goal : from + (goal - from) * fraction;
       paint(reduced.matches ? 0 : now * 0.001);
+      if (p === 1) launch = 0;
+      if (launch) burst(p);
     }
     if (!reduced.matches) frame = requestAnimationFrame(draw);
   }
@@ -436,6 +493,8 @@ export function panorama(canvas) {
   });
   reduced.addEventListener('change', restart);
   return (score, animate) => {
+    if (score === goal && !animate && launch) return;
+    launch = animate >= 20 && !reduced.matches ? animate : 0;
     from = camera;
     goal = score;
     start = performance.now();

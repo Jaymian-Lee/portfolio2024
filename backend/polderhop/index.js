@@ -99,15 +99,17 @@ module.exports = async function polderhop(req, res) {
     hits.clear();
     reset = now + 60000;
   }
-  const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress;
-  hits.set(ip, (hits.get(ip) || 0) + 1);
-  if (hits.get(ip) > 240) return res.status(429).json({ error: 'rate' });
   let body;
   try {
     body = req.body;
   } catch {
     return res.status(400).json({ error: 'json' });
   }
+  // Typing hints must not consume the request allowance for real answers.
+  const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress;
+  const bucket = body?.action === 'complete' ? 'hint:' + ip : ip;
+  hits.set(bucket, (hits.get(bucket) || 0) + 1);
+  if (hits.get(bucket) > 240) return res.status(429).json({ error: 'rate' });
   if (
     !['status', 'board', 'start', 'next', 'answer', 'complete', 'publish'].includes(body?.action) ||
     JSON.stringify(body).length > 1024

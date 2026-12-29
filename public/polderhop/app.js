@@ -35,7 +35,7 @@ function icon() {
     '"/></svg>';
 }
 icon();
-function effect(type) {
+function effect(type, points = 0) {
   if (!sound || !window.AudioContext) return;
   try {
     ctx ??= new AudioContext();
@@ -43,6 +43,24 @@ function effect(type) {
     const o = ctx.createOscillator(),
       gain = ctx.createGain(),
       t = ctx.currentTime;
+    if (points >= 20) {
+      const samples = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const data = samples.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const wind = ctx.createBufferSource(),
+        filter = ctx.createBiquadFilter(),
+        volume = ctx.createGain();
+      wind.buffer = samples;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(170, t);
+      filter.frequency.exponentialRampToValueAtTime(2200, t + 0.45);
+      filter.frequency.exponentialRampToValueAtTime(250, t + 0.94);
+      volume.gain.setValueAtTime(0.001, t);
+      volume.gain.exponentialRampToValueAtTime(points * 0.007, t + 0.29);
+      volume.gain.exponentialRampToValueAtTime(0.001, t + 0.97);
+      wind.connect(filter).connect(volume).connect(ctx.destination);
+      wind.start(t);
+    }
     o.type = type === 'jump' ? 'triangle' : 'sine';
     o.frequency.setValueAtTime(type === 'jump' ? 210 : 490, t);
     o.frequency.exponentialRampToValueAtTime(type === 'miss' ? 70 : type === 'jump' ? 920 : 730, t + 0.15);
@@ -125,10 +143,16 @@ function fly(s, earned) {
   $('#zone').textContent = zone(s.score);
   $('#altitude').textContent = alt(s);
   pilot.querySelector('b')?.remove();
-  pilot.classList.remove('rise');
+  pilot.classList.remove('rise', 'boost');
+  delete pilot.dataset.tier;
   if (earned) {
     void pilot.offsetWidth;
     pilot.classList.add('rise');
+    if (earned >= 20) {
+      pilot.classList.add('boost');
+      pilot.dataset.tier = earned;
+      pilot.style.setProperty('--power', earned / 30);
+    }
     const b = document.createElement('b');
     b.textContent = '+' + earned * 10 + ' m';
     pilot.append(b);
@@ -174,11 +198,50 @@ function hud(s) {
   ${asking ? `<p class="sub">${q.sub}</p><div class="timing"><div class="meter"><i></i></div><strong id="clock"></strong></div>` : ''}</section>`;
 }
 const helpText = btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
+let previewTimer,
+  previewVersion = 0;
+function cancelPreview() {
+  clearTimeout(previewTimer);
+  previewVersion++;
+  $('#suggestion')?.remove();
+}
+function preview(input, turn) {
+  cancelPreview();
+  const answer = input.value;
+  if (answer.trim().length < 2) return;
+  const version = previewVersion;
+  previewTimer = setTimeout(async () => {
+    if (!input.isConnected || version !== previewVersion) return;
+    try {
+      const s = await api('complete', { answer, turn });
+      const suggestion = s.feedback?.suggestion;
+      if (
+        !input.isConnected ||
+        version !== previewVersion ||
+        s.turn !== turn ||
+        answer !== input.value ||
+        !suggestion ||
+        suggestion.toLowerCase() === answer.trim().toLowerCase()
+      )
+        return;
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.id = 'suggestion';
+      item.textContent = suggestion;
+      item.setAttribute('aria-label', 'Vul aan met ' + suggestion);
+      item.onpointerdown = (e) => e.preventDefault();
+      item.onclick = () => feedback({ suggestion });
+      $('#message').replaceChildren(item);
+    } catch {
+      // A missed preview never disables submitting the actual answer.
+    }
+  }, 230);
+}
 function ask(s) {
   main.innerHTML =
     hud(s) +
     `<section class="panel dock">
-    <form class="ask" novalidate><input enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" aria-describedby="message" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form>
+    <form class="ask" novalidate><input enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" aria-describedby="message" aria-autocomplete="inline" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form>
     <div id="message" aria-live="polite">${helpText}</div></section>`;
   const input = $('.ask input'),
     bar = $('.meter i');
@@ -188,17 +251,20 @@ function ask(s) {
     $('.ask').className = 'ask';
     $('#message').className = '';
     $('#message').innerHTML = helpText;
+    preview(input, s.turn);
   };
   input.onkeydown = (e) => {
     if (
-      e.key === 'Tab' &&
+      (e.key === 'Tab' ||
+        (e.key === 'ArrowRight' && $('#suggestion') && input.selectionStart === input.value.length)) &&
       !e.shiftKey &&
       input.value.trim() &&
       !$('.ask').classList.contains('fix') &&
       !$('.ask').classList.contains('bad')
     ) {
       e.preventDefault();
-      send('complete', { answer: input.value });
+      if ($('#suggestion')) $('#suggestion').click();
+      else send('complete', { answer: input.value });
     }
   };
   $('.ask').onsubmit = (e) => {
@@ -224,6 +290,7 @@ function ask(s) {
   tick();
 }
 function feedback(f) {
+  cancelPreview();
   const input = $('.ask input'),
     msg = $('#message'),
     form = $('.ask');
@@ -413,6 +480,7 @@ function finish(s) {
 }
 async function send(action, extra = {}) {
   if (busy) return;
+  cancelPreview();
   busy = true;
   const prev = state;
   const form = $('.ask');
@@ -436,7 +504,7 @@ async function send(action, extra = {}) {
     const gain = moved ? s.history.at(-1)?.points : 0;
     world.className = s.phase === 'finish' && !moved ? 'final' : 'flying';
     fly(s, gain);
-    if (moved) effect(gain ? 'jump' : 'miss');
+    if (moved) effect(gain ? 'jump' : 'miss', gain);
     else if (action !== 'status') effect();
     if (s.phase === 'ask') {
       s.remaining = Math.max(0, s.remaining - (performance.now() - t) / 2);
@@ -472,9 +540,9 @@ $('#help').onclick = () => {
   boardVersion++;
   dialog(
     'Hoe vlieg je?',
-    `<ol><li>Elke dag dezelfde zeven vragen voor iedereen. Je hebt <b>30 seconden</b> per vraag.</li><li>Een goed antwoord telt meteen. Bij rood probeer je het gewoon opnieuw. Alleen als de tijd op is, krijg je nul punten.</li><li>Typ minstens drie letters en druk op <b>Tab</b> om aan te vullen. Zie je een verbetering? Bevestig met Enter of Vlieg!</li><li>Hoe minder voor de hand liggend, hoe hoger. Eén punt is tien meter. De top ligt op <b>2.100 meter</b>.</li></ol><div class="raritybar">` +
+    `<ol><li>Elke dag dezelfde zeven vragen voor iedereen. Je hebt <b>30 seconden</b> per vraag.</li><li>Een goed antwoord telt meteen. Bij rood probeer je het gewoon opnieuw. Alleen als de tijd op is, krijg je nul punten.</li><li>Na twee letters kun je op een suggestie tikken of <b>Tab</b> gebruiken. Bij een typefout stelt Enter een verbetering voor. Druk nog eens op Enter om die te versturen.</li><li>Hoe minder voor de hand liggend, hoe hoger. Eén punt is tien meter. De top ligt op <b>2.100 meter</b>.</li></ol><div class="raritybar">` +
       points.map((n) => '<b data-tier="' + n + '">' + n + '</b>').join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Een cookie onthoudt je speler-ID. We bewaren je spel, tellingen en score acht dagen na de laatste wijziging. Alleen als je zelf een naam kiest en je score plaatst, verschijnt die in het klassement. Geluid en je naam onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, Rijksoverheid en de Nederlandse Top 40. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Een cookie onthoudt je speler-ID. We bewaren je spel, tellingen en score acht dagen na de laatste wijziging. Alleen als je zelf een naam kiest en je score plaatst, verschijnt die in het klassement. Geluid en je naam onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };

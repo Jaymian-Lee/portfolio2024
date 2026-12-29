@@ -1235,3 +1235,104 @@ dialog summary {
   bottom: 8%;
   font-size: 16px;
 }
+
+#message:has(#suggestion) {
+  margin-top: 5px;
+}
+#message #suggestion {
+  background: #29273a;
+  border-color: #e4c378;
+  color: var(--cream);
+  font-size: 15px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: 4px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+#message #suggestion:before {
+  content: 'Tab ↹';
+  white-space: nowrap;
+  color: var(--gold);
+}
+#message #suggestion:hover {
+  background: #453344;
+}
+@media (pointer: coarse) {
+  #message #suggestion {
+    min-height: 42px;
+  }
+  #message #suggestion:before {
+    content: 'Vul aan';
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #pilot.boost img {
+    animation:
+      rocket 1.85s both,
+      bob 4.8s 1.86s steps(30) infinite;
+    transform-origin: 50% 80%;
+  }
+  #pilot.boost b {
+    color: var(--tone);
+    font-size: clamp(27px, 4.7vw, 50px);
+    left: calc(50% + clamp(38px, 6vw, 92px));
+    text-shadow:
+      0 3px #231228,
+      2px 0 #231228,
+      -2px 0 #231228,
+      0 -2px #231228,
+      0 0 15px var(--tone);
+    animation: altitude 2.2s both;
+  }
+  #world:has(.boost) #scale:after {
+    transition: bottom 1.42s 0.17s cubic-bezier(0.27, 0.01, 0.14, 1);
+  }
+  @keyframes rocket {
+    0% {
+      transform: translateY(0);
+    }
+    10% {
+      transform: translateY(min(7cqh, 20px)) scale(1.13, 0.91);
+    }
+    27% {
+      transform: translateY(calc(-1 * var(--power) * min(23cqh, 86px))) scale(0.98, 1.19);
+      filter: drop-shadow(0 10px 12px var(--tone));
+    }
+    48% {
+      transform: translateY(calc(-1 * var(--power) * min(15cqh, 53px))) scale(1.12);
+    }
+    74% {
+      transform: translateY(7px) scale(0.99);
+    }
+    87% {
+      transform: translateY(-5px);
+    }
+    100% {
+      transform: translateY(4px);
+    }
+  }
+  @keyframes altitude {
+    0%,
+    8% {
+      opacity: 0;
+      transform: scale(0.3);
+    }
+    19% {
+      opacity: 1;
+      transform: scale(1.18) rotate(-5deg);
+    }
+    32%,
+    70% {
+      opacity: 1;
+      transform: scale(1) translateY(-18px);
+    }
+    100% {
+      opacity: 0;
+      transform: translateY(-52px);
+    }
+  }
+}
+dialog a {
+  color: var(--gold);
+}

@@ -109,3 +109,63 @@ test('all display names round-trip and all questions allow 30 points', () => {
     }
   });
 });
+
+test('The Common Linnets can be completed or corrected without scoring until confirmed', () => {
+  const { g } = run(null, { action: 'start' });
+  g.ids[0] = 5;
+  assert.ok(questions[5].byId.size >= 600);
+  for (const [action, answer] of [
+    ['complete', 'co'],
+    ['complete', 'comm'],
+    ['complete', 'de commen'],
+    ['answer', 'de commen linnens'],
+    ['answer', 'the commen linnens'],
+    ['answer', 'Linnets'],
+  ]) {
+    const { view, changed } = run(g, { action, answer, turn: g.turn }, 5000);
+    assert.equal(view.phase, 'ask');
+    assert.equal(changed, false);
+    assert.equal(view.remaining, 25000);
+    assert.equal(view.score, 0);
+    assert.ok(view.feedback.suggestion);
+    if (answer !== 'co') assert.equal(view.feedback.suggestion, 'The Common Linnets');
+    assert.equal(view.examples, undefined);
+    assert.equal(view.report, undefined);
+  }
+  const v = run(g, { action: 'answer', answer: 'Common Linnets', turn: g.turn }, 6000).view;
+  assert.equal(v.history[0].answer, 'The Common Linnets');
+  assert.equal(v.score, 20);
+});
+test('broad daily and practice pools include familiar current answers', () => {
+  const active = questions.filter((q) => !q.retired);
+  assert.ok(new Set(active.flatMap((q) => [...q.byId.keys()])).size > 20000);
+  for (const q of active) {
+    assert.ok(q.byId.size >= 20, q.title);
+    assert.equal(new Set([...q.byId.values()].map((v) => v.points)).size, 6, q.title);
+  }
+  for (let n = 0; n < 366; n++) {
+    const date = new Date(Date.parse('2026-12-30') + 86400000 * n).toISOString().slice(0, 10);
+    for (const id of [...route(date, 'seed'), ...route(date, 'seed', 'practice')])
+      assert.ok(!questions[id].retired);
+  }
+  for (const [id, input] of [
+    [5, 'Suzan en Freek'],
+    [5, 'Nick en Simon'],
+    [5, 'Chef’special'],
+    [75, 'Switch'],
+    [75, 'PS5'],
+    [77, 'iPhone 15'],
+    [58, 'Tokio'],
+    [91, 'zwemmen'],
+    [98, 'hond'],
+    [104, 'Den Bosch'],
+    [112, 'Verenigde Staten'],
+    [120, 'banaan'],
+    [130, 'bakker'],
+  ]) {
+    const { g } = run(null, { action: 'start' });
+    g.ids[0] = id;
+    const res = run(g, { action: 'answer', answer: input, turn: g.turn });
+    assert.ok(res.view.score > 0, input);
+  }
+});

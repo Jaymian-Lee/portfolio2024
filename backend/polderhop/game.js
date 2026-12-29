@@ -18,26 +18,54 @@ const norm = (s) =>
     .replace(/[^a-z0-9]/g, '');
 const labels = ['Tijd om', 'Veelgehoord', 'Bekend', 'Origineel', 'Bijzonder', 'Zeldzaam', 'Legendarisch'];
 const duration = 30000;
+const original = groups.map((group) => group.filter((q) => q.id < 102));
+const current = groups.map((group) => group.filter((q) => !q.retired));
 for (const q of questions) {
   q.entries = new Map();
   q.byId = new Map();
   for (const [id, points, k] of Object.values(q.digests)) {
-    const item = { id, points, name: words[id] };
+    const item = q.byId.get(id) || { id, points, name: words[id] };
     q.entries.set(words[k], item);
     q.byId.set(id, item);
     if (points === 30 && !q.example) q.example = words[id];
   }
   for (const v of q.byId.values()) if (!q.entries.has(norm(v.name))) q.entries.set(norm(v.name), v);
   delete q.digests;
+  // Keep alternative spellings tied to the original score and counter.
+  q.search = new Map(q.entries);
+  const variants = new Map();
+  q.firstWords = new Map();
+  for (const v of q.byId.values()) {
+    const title = v.name.replace(/^(de|het|een|the|a|an)\s+/i, '');
+    const first = norm(title.split(' ')[0]);
+    if (first.length >= 5 && first !== norm(title) && !q.firstWords.has(first))
+      q.firstWords.set(first, v.name);
+    const choices = [title, title.replace(/\s+en\s+|&/gi, ''), title.replace(/&/g, ' en ')];
+    if (q.id <= 6 || q.id === 102 || q.id === 126) {
+      const last = title.split(' ').at(-1);
+      if (norm(last).length >= 4) choices.push(last);
+    }
+    for (const variant of choices) {
+      const key = norm(variant);
+      if (key && !q.entries.has(key))
+        variants.set(key, variants.has(key) && variants.get(key) !== v ? null : v);
+    }
+  }
+  for (const [key, v] of variants) if (v) q.search.set(key, v);
+  q.completions = [...q.search].sort((a, b) => a[1].points - b[1].points);
 }
 const schedules = new Map();
 function route(day, seed, practice = '') {
   const index = Date.parse(day) / 86400000;
+  // Keep the live day consistent for people joining before and after deployment.
+  const legacy = day <= '2026-12-29';
+  const pool = legacy ? original : current;
+  const previous = day === '2026-12-30' ? route('2026-12-29', seed) : [];
   // A different order per lap prevents small categories from repeating as a set.
-  const selected = groups.map((g, i) => {
+  const selected = pool.map((g, i) => {
     const offset = index + i * 3,
       lap = Math.floor(offset / g.length);
-    const key = seed + '-' + i + '-' + lap;
+    const key = (legacy ? '' : 'open-') + seed + '-' + i + '-' + lap;
     if (!schedules.has(key)) {
       if (schedules.size > 80) schedules.clear();
       const order = g.map((q) => q.id).sort((a, b) => hash(key + '-' + a) - hash(key + '-' + b));
@@ -48,36 +76,76 @@ function route(day, seed, practice = '') {
       if (order[0] === g[blocked].id) order.unshift(...order.splice(1, 1));
       schedules.set(key, order);
     }
-    const id = schedules.get(key)[offset % g.length];
+    const order = schedules.get(key);
+    let id = order[offset % g.length];
+    if (previous.includes(id)) id = order[(offset + g.length - 1) % g.length];
     if (!practice) return id;
-    const rest = g.filter((q) => q.id !== id);
+    const rest = current[i].filter((q) => q.id !== id);
     return rest[hash(practice + i) % rest.length].id;
   });
   return selected.sort((a, b) => hash(day + practice + a) - hash(day + practice + b));
 }
-function oneOff(a, b) {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  if (a.length !== b.length)
-    return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
-  return (
-    i < a.length &&
-    (a.slice(i + 1) === b.slice(i + 1) ||
-      (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2)))
-  );
-}
-function suggest(q, key, tab) {
-  if (key.length < 3) return;
-  let best,
-    ambiguous = false;
-  for (const [k, v] of q.entries) {
-    if (tab && k.startsWith(key)) return v.name;
-    if (k.length < 3 || !oneOff(k, key)) continue;
-    if (best && best !== v.name) ambiguous = true;
-    best = v.name;
+// Bounded edit distance, including a swap of two neighbouring letters.
+function distance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i),
+    before;
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        row[j] = Math.min(row[j], before[j - 2] + 1);
+      best = Math.min(best, row[j]);
+    }
+    if (best > limit) return limit + 1;
+    before = previous;
+    previous = row;
   }
-  if (!ambiguous) return best;
+  return previous[b.length];
+}
+function suggest(q, key) {
+  if (key.length < 2) return;
+  if (q.search.has(key)) return q.search.get(key).name;
+  const prefix = q.completions.find(([k]) => k.startsWith(key))?.[1].name;
+  if (prefix) return prefix;
+  let near;
+  const limit = key.length >= 10 ? 3 : key.length >= 6 ? 2 : key.length >= 3 ? 1 : 0;
+  let min = limit + 1;
+  for (const [k, v] of q.search) {
+    if (!limit || k.length < 3 || Math.abs(key.length - k.length) >= min) continue;
+    const d = distance(key, k, min - 1);
+    if (d < min) {
+      near = v.name;
+      min = d;
+      if (d === 1) return v.name;
+    }
+  }
+  if (min > 1 && key.length >= 5) {
+    for (const [first, name] of q.firstWords) if (distance(first, key, 1) <= 1) return name;
+  }
+  return near;
+}
+function match(q, raw) {
+  const key = norm(raw);
+  const exact = q.entries.get(key);
+  if (exact) return { exact, suggestion: exact.name };
+  const bare = norm(raw.trim().replace(/^(de|het|een|the|a|an)\s+/i, ''));
+  const keys = bare && bare !== key ? [key, bare] : [key];
+  for (const k of keys) {
+    const alias = q.search.get(k);
+    if (alias) return { suggestion: alias.name };
+  }
+  // Also understand regular plurals and common diminutives. Always confirm
+  // a heuristic match instead of silently turning it into another answer.
+  const singular = key.replace(/(tjes|jes|en|s)$/, '');
+  if (singular.length >= 3 && q.search.has(singular)) return { suggestion: q.search.get(singular).name };
+  for (const k of keys.reverse()) {
+    const suggestion = suggest(q, k);
+    if (suggestion) return { suggestion };
+  }
+  return {};
 }
 function nickname(s) {
   const name = typeof s === 'string' ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
@@ -106,11 +174,9 @@ function advance(old, body, day, seed, mode, player, now) {
   const active = g.ends && q;
   const expired = active && now >= g.ends;
   if (expired || (active && turn === g.turn && ['answer', 'complete'].includes(action))) {
-    const key = norm(typeof body.answer === 'string' ? body.answer.slice(0, 90) : '');
-    const hit = expired ? null : q.entries.get(key);
+    const raw = typeof body.answer === 'string' ? body.answer.slice(0, 90) : '';
+    const { exact: hit, suggestion } = expired ? {} : match(q, raw);
     if (!expired && (action === 'complete' || !hit)) {
-      const suggestion =
-        action === 'complete' && key.length < 3 ? null : hit?.name || suggest(q, key, action === 'complete');
       feedback = suggestion
         ? { suggestion }
         : { error: action === 'complete' ? 'Typ nog wat letters.' : 'Niet herkend. Probeer iets anders!' };
