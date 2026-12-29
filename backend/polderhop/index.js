@@ -132,17 +132,31 @@ module.exports = async function polderhop(req, res) {
 };
 async function stats(prefix, g) {
   const all = prefix + 'all';
-  const [raw, total, lower, best, leaders] = await kvPipeline([
+  // Count each possible score without fetching individual player IDs.
+  const [raw, leaders, ...buckets] = await kvPipeline([
     ['HGETALL', prefix + 'counts'],
-    ['ZCARD', all],
-    ['ZCOUNT', all, '-inf', '(' + g.score],
-    ['ZRANGE', all, '0', '0', 'REV', 'WITHSCORES'],
-    ['ZRANGE', prefix + 'board', '0', '0', 'REV', 'WITHSCORES'],
+    ['ZRANGE', prefix + 'board', '0', '9', 'REV', 'WITHSCORES'],
+    ...Array.from({ length: 43 }, (_, i) => ['ZCOUNT', all, String(i * 5), String(i * 5)]),
   ]);
   const counts = Array.isArray(raw)
     ? Object.fromEntries(Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i], raw[2 * i + 1]]))
     : raw || {};
-  const info = report(g, counts, Number(total), Number(lower), Number(best[1]) || 0);
-  if (leaders.length) info.leader = { name: leaders[0].split('|')[1], score: Number(leaders[1]) };
+  const distribution = buckets.map(Number);
+  const total = distribution.reduce((n, count) => n + count, 0);
+  const lower = distribution.slice(0, g.score / 5).reduce((n, count) => n + count, 0);
+  const info = report(g, counts, total, lower, Math.max(0, distribution.findLastIndex(Boolean) * 5));
+  info.distribution = distribution;
+  info.place = total - lower - distribution[g.score / 5] + 1;
+  info.top = [];
+  for (let i = 0; i < leaders.length; i += 2) {
+    const score = Number(leaders[i + 1]);
+    const last = info.top.at(-1);
+    info.top.push({
+      name: leaders[i].split('|')[1],
+      score,
+      place: last?.score === score ? last.place : info.top.length + 1,
+    });
+  }
+  info.leader = info.top[0];
   return info;
 }

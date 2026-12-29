@@ -1,8 +1,8 @@
+import { panorama } from './sky.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
   modal = $('dialog'),
   world = $('#world');
-const pic = (name, alt = '') => '<img alt="' + alt + '" src="' + name + '.svg">';
 const btn = (a, label, c = '') =>
   '<button type="button" class="' + c + '" data-action="' + a + '">' + label + '</button>';
 const dateLabel = (day) =>
@@ -85,63 +85,44 @@ async function api(action, extra = {}) {
   return r.json();
 }
 const pilot = $('#pilot');
+// Keep the balloon near the horizon as the height of both panels changes.
+// On phones the software keyboard may cover part of the layout viewport.
+function fitScreen() {
+  const viewport = window.visualViewport;
+  const keyboard = viewport && viewport.scale === 1 && innerHeight - viewport.height > 110;
+  world.toggleAttribute('data-keyboard', keyboard);
+  world.style.setProperty('--available', keyboard ? viewport.height + 'px' : '100dvh');
+}
+window.visualViewport?.addEventListener('resize', fitScreen);
+fitScreen();
+new ResizeObserver(() => {
+  const margin = pilot.clientHeight * 0.5 - pilot.querySelector('img').clientHeight * 0.5 - 12;
+  const shift = world.clientHeight * 0.49 - pilot.offsetTop - pilot.clientHeight * 0.5;
+  pilot.style.translate = '0 ' + (margin > 0 ? Math.max(-margin, Math.min(margin, shift)) : 0) + 'px';
+}).observe(pilot);
 const escapeText = (v) => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const number = (n) => n.toLocaleString('nl-NL');
 const points = [5, 10, 15, 20, 25, 30];
 const alt = (s) => number(s.score * 10) + ' m';
-$('#scale').innerHTML =
-  Array.from(
-    { length: 8 },
-    (_, i) => '<small style="bottom:' + (i * 100) / 7 + '%">' + number(i * 300) + ' m</small>',
-  ).join('') + '<i></i>';
-const air = $('#air');
-for (let i = 0; i < 36; i++) {
-  const c = document.createElement('img');
-  c.src = 'cloud.svg';
-  c.alt = '';
-  c.style.cssText =
-    'left:' +
-    (((i * 37) % 120) - 18) +
-    '%;width:' +
-    (12 + ((i * 29) % 24)) +
-    '%;opacity:' +
-    (i % 3 === 0 ? 0.85 : 0.6) +
-    ';animation-delay:-' +
-    (i % 17) +
-    's';
-  c.style.bottom = (92 + i * 9) / 5.1 + '%';
-  air.append(c);
-}
-for (let i = 0; i < 64; i++) {
-  const st = document.createElement('span');
-  st.style.cssText =
-    'top:' +
-    ((i * 31) % 29) +
-    '%;left:' +
-    ((i * 43) % 100) +
-    '%;scale:' +
-    ((i % 4) * 0.2 + 0.2) +
-    ';animation-delay:-' +
-    i * 0.25 +
-    's';
-  air.append(st);
-}
-for (let j = 0; j < 3; j++) {
-  for (let i = 0; i < 5; i++) {
-    const bird = document.createElement('span');
-    bird.className = 'birds';
-    bird.style.cssText =
-      'bottom:' +
-      (60 + j * 120 + Math.abs(i - 2) * 2) / 5.1 +
-      '%;left:' +
-      (6 + 3 * i + j * 11) +
-      '%;scale:' +
-      (1 - i * 0.1);
-    air.append(bird);
-  }
-}
+const ascend = panorama($('#land'));
+const zone = (score) =>
+  score < 15
+    ? 'De polder'
+    : score < 45
+      ? 'Wolkenzee'
+      : score < 76
+        ? 'Avondrood'
+        : score < 105
+          ? 'Maanlicht'
+          : score < 151
+            ? 'Noorderlicht'
+            : score < 185
+              ? 'Sterrenhemel'
+              : 'De Melkweg';
 function fly(s, earned) {
-  world.style.setProperty('--height', s.score * 10);
+  ascend(s.score, earned);
+  world.style.setProperty('--height', s.score / 210);
+  $('#zone').textContent = zone(s.score);
   $('#altitude').textContent = alt(s);
   pilot.querySelector('b')?.remove();
   pilot.classList.remove('rise');
@@ -164,53 +145,41 @@ function home() {
       : daily && daily.phase !== 'home'
         ? 'Vlieg verder'
         : 'Start dagvlucht';
-  main.innerHTML =
-    '<div class="home"><h1>' +
-    pic('logo', 'Polderhop') +
-    '</h1><p class="intro">Zeven vragen. Eén luchtballon.<br>Hoe zeldzamer je antwoord,<br>hoe hoger je vliegt!</p><div class="buttons">' +
-    btn('daily', pic('play') + label, 'primary') +
-    btn('practice', pic('gamepad') + 'Vrij oefenen', 'practice') +
-    '</div></div>';
+  main.innerHTML = `<div class="home"><div class="title">
+    <div class="kicker">De dagelijkse Nederlandquiz</div>
+    <h1>Polder<span>hop</span></h1>
+    <p>Hoe zeldzamer je antwoord, hoe hoger je vliegt.</p>
+    </div>
+    <div class="menu panel">
+      <div class="tag">7 vragen <span>✦</span> 30 seconden per vraag</div>
+      ${btn('daily', '<span aria-hidden="true">▶</span>' + label, 'primary')}
+      ${btn('practice', 'Vrij oefenen', 'practice')}
+    </div></div>`;
 }
+const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][points / 5];
 function hud(s) {
-  const n = s.history.length;
-  const dots = Array.from(
-    { length: s.total },
-    (_, i) =>
-      '<i class="' +
-      (i < n ? (s.history[i].points ? 'ok' : 'lost') : i === n && s.phase === 'ask' ? 'active' : '') +
-      '"></i>',
-  ).join('');
-  return (
-    '<div class="status"><span>' +
-    (mode === 'daily' ? 'Vraag' : 'Oefen') +
-    ' ' +
-    Math.min(s.total, n + (s.phase === 'ask' ? 1 : 0)) +
-    '/' +
-    s.total +
-    '</span><div class="steps">' +
-    dots +
-    '</div><span class="points">' +
-    pic('star') +
-    s.score +
-    ' pt</span></div>'
-  );
+  const n = s.history.length,
+    asking = s.phase === 'ask',
+    q = asking ? s.question : s.history.at(-1);
+  const dots = Array.from({ length: s.total }, (_, i) => {
+    const r = s.history[i];
+    return r
+      ? `<i data-tier="${r.points}" title="${r.label}">${symbol(r.points)}</i>`
+      : `<i class="${i === n && asking ? 'active' : ''}"></i>`;
+  }).join('');
+  return `<section class="panel card">
+  <div class="status"><div class="steps">${dots}</div><span class="points">${s.score} <small>pt</small></span></div>
+  <div class="tag">${mode === 'practice' ? 'Oefenen · ' : ''}${q.tag} · Vraag ${n + Number(asking)} van ${s.total}</div>
+  <h2>${q.title}</h2>
+  ${asking ? `<p class="sub">${q.sub}</p><div class="timing"><div class="meter"><i></i></div><strong id="clock"></strong></div>` : ''}</section>`;
 }
-const helpText = btn('complete', 'Tab', '') + ' Vul aan · Enter verstuurt';
+const helpText = btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
 function ask(s) {
-  const q = s.question;
   main.innerHTML =
-    '<section class="card">' +
     hud(s) +
-    '<div class="meter"><i></i></div><div class="tag">' +
-    q.tag +
-    '</div><h2>' +
-    q.title +
-    '</h2><p class="sub">' +
-    q.sub +
-    '</p><form class="ask"><input autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form><div class="actions"><div id="message" aria-live="polite">' +
-    helpText +
-    '</div><strong id="clock"></strong></div></section>';
+    `<section class="panel dock">
+    <form class="ask"><input enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form>
+    <div id="message" aria-live="polite">${helpText}</div></section>`;
   const input = $('.ask input'),
     bar = $('.meter i');
   input.focus({ preventScroll: true });
@@ -278,25 +247,23 @@ function result(s) {
   const r = s.history.at(-1),
     v = r.points;
   main.innerHTML =
-    '<section class="card result" aria-live="polite">' +
     hud(s) +
-    '<div class="rating" data-tier="' +
-    v +
-    '">' +
-    r.label +
-    '</div><h2>' +
-    escapeText(r.answer || 'De wind viel weg') +
-    '</h2><div class="earned ' +
-    (v ? '' : 'empty') +
-    '">+' +
-    v +
-    ' pt</div><div class="raritybar">' +
-    points.map((n) => '<i data-tier="' + n + '" class="' + (n <= v ? 'full' : '') + '"></i>').join('') +
-    '</div><p>' +
-    (v ? 'Je stijgt ' + v * 10 + ' meter!' : 'Je blijft op ' + alt(s) + '.') +
-    '</p>' +
-    btn('next', (s.phase === 'finish' ? 'Bekijk uitslag ' : 'Volgende vraag ') + pic('play'), 'primary') +
-    '</section>';
+    `<section class="panel dock result" data-tier="${v}" aria-live="polite">
+    <div class="rating"><strong>${symbol(v)} ${r.label}</strong><span>+${v} pt</span></div>
+    <p>${v ? `<b>${escapeText(r.answer)}</b> · Je stijgt ${v * 10} meter!` : 'Je blijft op ' + alt(s) + '.'}</p>
+    <div class="samples" aria-label="Voorbeelden per zeldzaamheid">${(s.examples || [])
+      .map(
+        (x) => `
+      <div data-tier="${x.points}" class="${v === x.points ? 'selected' : ''}">
+        <span>${symbol(x.points)} <i>${x.label}</i></span>
+        <span>${escapeText(x.name)}${v === x.points ? ' (jij)' : ''}</span>
+        <em style="--pct:${(x.points / 30) * 100}%"></em>
+        <b>${x.points} pt</b>
+      </div>`,
+      )
+      .join('')}</div>
+    ${btn('next', s.phase === 'finish' ? 'Bekijk uitslag' : 'Volgende vraag', 'primary')}
+    </section>`;
   $('[data-action=next]').focus({ preventScroll: true });
 }
 function details(s, r, i) {
@@ -307,17 +274,8 @@ function details(s, r, i) {
     ? d.rows.filter((x) => x.count === d.rows[0].count).map((x) => escapeText(x.name))
     : [];
   return (
-    '<details><summary><em>' +
-    (i + 1) +
-    '</em><span>' +
-    r.tag +
-    '</span><strong>' +
-    escapeText(r.answer || 'Tijd om') +
-    '</strong><b data-tier="' +
-    r.points +
-    '">' +
-    r.points +
-    ' pt</b></summary><article><h4>' +
+    `<details data-tier="${r.points}"><summary><span><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
+      <span class="badge">${symbol(r.points)} ${r.label}</span><b>+${r.points}</b></summary><article><h4>` +
     r.title +
     '</h4><p>' +
     r.label +
@@ -365,55 +323,78 @@ function details(s, r, i) {
     '</article></details>'
   );
 }
+function chart(report, score) {
+  const values = report.distribution;
+  if (!values) return '';
+  const avg = Math.round(values.reduce((sum, n, i) => sum + n * i * 5, 0) / report.total);
+  const max = Math.max(1, ...values);
+  return `<div class="chart" role="img" aria-label="Jouw score ${score}, gemiddelde ${avg}, hoogste score ${report.best}"><div>
+    ${values.map((n, i) => `<i title="${i * 5} pt · ${n}×" class="${i * 5 === score ? 'yourScore' : ''}" style="height:${(n / max) * 100}%"></i>`).join('')}
+    </div><small>0<span>Gemiddeld ${avg} pt</span>210</small></div>`;
+}
+function rankings(rows) {
+  return rows
+    .map(
+      (r) =>
+        `<div class="line ${r.me ? 'me' : ''}"><strong>#${r.place}</strong><span>${escapeText(r.name)}${r.me ? ' (jij)' : ''}</span>${r.score} pt</div>`,
+    )
+    .join('');
+}
+function arrive(s) {
+  function showScore() {
+    world.className = 'final';
+    finish(s);
+    window.scrollTo(0, 0);
+  }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return showScore();
+  world.className = 'flying arrival';
+  main.innerHTML = `<button class="panorama" aria-label="Ga naar de uitslag">
+    <span>${zone(s.score)}<strong>${alt(s)} · ${s.score} pt</strong></span>
+    <small>Tik om over te slaan</small>
+  </button>`;
+  const skip = $('.panorama');
+  const delay = setTimeout(showScore, 2400);
+  skip.onclick = () => {
+    clearTimeout(delay);
+    showScore();
+  };
+  skip.focus({ preventScroll: true });
+}
 function finish(s) {
-  const { total, best, percent, leader } = s.report,
+  const { total, best, percent, place, top = [] } = s.report,
     d = mode === 'daily';
-  const comparison = !d
-    ? 'Oefenvlucht · telt niet mee voor vandaag'
-    : percent === null
-      ? 'Je bent de eerste vandaag. Kom straks terug om te vergelijken.'
-      : 'Hoger dan ' + percent + '% van de andere spelers · ' + total + ' vluchten voltooid.';
+  const comparison =
+    percent === null ? 'Je bent de eerste vandaag.' : 'Hoger dan ' + percent + '% van de andere spelers';
   const publish = !d
     ? ''
     : s.posted
-      ? btn('board', pic('cup') + escapeText(s.posted.name) + ' · #' + s.posted.place, 'small posted')
-      : '<form class="publish"><input name="name" aria-label="Je spelersnaam" placeholder="Kies je spelersnaam" maxlength="18" minlength="2" required autocomplete="nickname"><button class="primary">Plaats score</button></form><small>Je naam wordt zichtbaar in het dagklassement.</small>';
-  main.innerHTML =
-    '<section class="card finalCard"><div class="tag">' +
-    (d ? 'Dagvlucht' : 'Vrij oefenen') +
-    ' · ' +
-    dateLabel(s.day) +
-    '</div><h2>' +
-    alt(s) +
-    ' boven de polder!</h2><div class="total"><div><strong>' +
-    s.score +
-    '</strong><small>van 210 punten</small></div><div><strong>' +
-    s.history.filter((x) => x.points).length +
-    '/7</strong><small>goed</small></div><div><strong>' +
-    (d ? best : Math.max(...s.history.map((x) => x.points))) +
-    '</strong><small>' +
-    (d ? 'dagrecord' : 'beste antwoord') +
-    '</small></div></div><p>' +
-    comparison +
-    '</p>' +
-    (leader
-      ? '<p class="leader">' +
-        pic('cup') +
-        ' Bovenaan in het klassement · ' +
-        escapeText(leader.name) +
-        ' (' +
-        leader.score +
-        ' pt)</p>'
-      : '') +
-    publish +
-    '<div class="breakdown"><h3>Je antwoorden</h3><p class="sub">Tik op een vraag voor de zeldzaamste antwoorden.</p>' +
-    s.history.map((r, i) => details(s, r, i)).join('') +
-    '</div><div class="buttons">' +
-    btn('share', 'Deel score', 'primary small') +
-    (d ? btn('refresh', 'Ververs', 'small') : '') +
-    btn('practice', 'Oefenen', 'small') +
-    btn('home', 'Startscherm', 'plain') +
-    '</div></section>';
+      ? btn('board', escapeText(s.posted.name) + ' · #' + s.posted.place, 'posted')
+      : '<form class="publish"><input name="name" aria-label="Je spelersnaam" placeholder="Je spelersnaam" maxlength="18" minlength="2" required autocomplete="nickname"><button class="primary">Plaats score</button></form><small>Je naam wordt zichtbaar in het dagklassement.</small>';
+  main.innerHTML = `<div class="summary">
+    <section class="panel finalCard">
+      <div class="tag">${d ? 'Dagvlucht' : 'Oefenvlucht'} · ${dateLabel(s.day)}</div>
+      <div class="total">${s.score}<small>/ 210 pt</small><span>${alt(s)}</span></div>
+      <div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
+      <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
+      <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
+      ${btn('home', 'Startscherm', 'plain')}
+    </section>
+    <aside class="panel">
+      ${publish}
+      <h3>${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
+      <h2>${d ? `#${place} van ${number(total)}` : `${s.history.filter((x) => x.points).length} van 7 goed`}</h2>
+      <p class="comparison">${d ? comparison : 'Oefenen telt niet mee voor het klassement.'}</p>
+      ${d ? chart(s.report, s.score) : ''}
+      <h3>Top 10 vandaag ${d ? '<span>Dagrecord ' + best + ' pt</span>' : ''}</h3>
+      <div class="top">${top.length ? rankings(top) : d ? 'Nog geen scores geplaatst.' : 'Laden…'}</div>
+      <div class="buttons">${btn('board', 'Klassement')}${d ? btn('refresh', 'Ververs') : btn('daily', daily?.phase === 'finish' ? 'Bekijk dagvlucht' : 'Dagvlucht', 'primary')}</div>
+    </aside></div>`;
+  if (!d) {
+    const target = $('.top');
+    api('board')
+      .then((b) => (target.innerHTML = rankings(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.'))
+      .catch(() => (target.textContent = 'Laden mislukt.'));
+  }
   const form = $('.publish');
   if (form) {
     try {
@@ -511,21 +492,7 @@ async function board(yesterday = false) {
       dateLabel(s.day) +
       '</div>' +
       (s.rows.length
-        ? s.rows
-            .map(
-              (r) =>
-                '<div class="line ' +
-                (r.me ? 'me' : '') +
-                '"><strong>#' +
-                r.place +
-                '</strong><span>' +
-                escapeText(r.name) +
-                (r.me ? ' (jij)' : '') +
-                '</span>' +
-                r.score +
-                ' pt</div>',
-            )
-            .join('')
+        ? rankings(s.rows)
         : yesterday
           ? 'Gisteren zijn er geen scores geplaatst.'
           : 'Nog geen scores. Pak jij de eerste plek?');
@@ -577,11 +544,8 @@ document.addEventListener('click', (e) => {
       send('start', { reset: true });
       break;
     case 'next':
-      if (state.phase === 'finish') {
-        world.className = 'final';
-        finish(state);
-        window.scrollTo(0, 0);
-      } else send('next');
+      if (state.phase === 'finish') arrive(state);
+      else send('next');
       break;
     case 'refresh':
       send('refresh');

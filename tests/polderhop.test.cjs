@@ -24,6 +24,7 @@ test('Amsterdam midnight, daily variation and practice isolation for a full year
 test('server controls clock, ignores wrong answers and never leaks other prompts or statistics', () => {
   const { g, view } = run(null, { action: 'start' });
   assert.equal(view.remaining, 30000);
+  assert.equal(view.examples, undefined);
   assert.ok(!JSON.stringify(view).match(/digests|ids|tier|seed|report|entries/));
   for (const attempt of [
     { action: 'answer', turn: 'old', score: 9000 },
@@ -41,6 +42,11 @@ test('server controls clock, ignores wrong answers and never leaks other prompts
   assert.equal(timed.history[0].points, 0);
   assert.equal(timed.history[0].label, 'Tijd om');
   assert.ok(!timed.question);
+  assert.ok(timed.examples.length <= 6);
+  assert.equal(timed.examples[0].points, 30);
+  for (const example of timed.examples)
+    assert.equal(questions[g.ids[0]].entries.get(norm(example.name)).points, example.points);
+  assert.equal(run(g, { action: 'next', turn: g.turn }, 31000).view.examples, undefined);
 });
 test('Tab and typo only propose an answer, next Enter confirms it once', () => {
   const { g } = run(null, { action: 'start' });
@@ -71,6 +77,7 @@ test('maximum, optional name and one daily score', () => {
     assert.equal(completed, n === 6);
     assert.equal(view.score, (n + 1) * 30);
     assert.equal(view.history.length, n + 1);
+    assert.equal(view.examples[0].name, q.example);
     if (n < 6) run(g, { action: 'next', turn: g.turn });
   }
   assert.ok(!run(g, { action: 'publish', name: '<script>' }).publish);

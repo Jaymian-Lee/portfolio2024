@@ -158,6 +158,16 @@ function advance(old, body, day, seed, mode, player, now) {
       ? { question: { title: q.title, tag: q.tag, sub: q.sub }, remaining: Math.max(0, g.ends - now) }
       : {}),
   };
+  // Only release examples once this turn has been irrevocably scored.
+  if (phase !== 'ask') {
+    const previous = questions[g.ids[h.length - 1]];
+    const examples = new Map();
+    for (const { points, name } of previous.byId.values()) {
+      if (!examples.has(points) || name === h.at(-1).answer)
+        examples.set(points, { points, name, label: labels[points / 5] });
+    }
+    view.examples = [...examples.values()].sort((a, b) => b.points - a.points);
+  }
   return { view, changed, g, publish, completed };
 }
 function report(g, counts = {}, total = 0, lower = 0, best = 0) {
