@@ -1,21 +1,30 @@
-// Input module lives outside the public source tree. No answer strings are shipped.
 import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
+import { brotliCompressSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 const { groups } = await import(pathToFileURL(process.argv[2]));
-const compiled = groups.map((group) =>
-  group.map(({ id, title, sub, tag, answers }) => {
-    const names = new Map();
+// Keep the autocomplete lexicon in a separate server-only binary, without question associations.
+const words = new Set();
+for (const q of groups.flat())
+  for (const [k, v] of q.answers) {
+    words.add(k);
+    words.add(v.name);
+  }
+const dictionary = [...words].sort();
+const idx = new Map(dictionary.map((name, i) => [name, i]));
+const compiled = groups.map((g) =>
+  g.map(({ id, title, sub, tag, answers }) => {
     const digests = {};
-    for (const [key, { name, detail, tier }] of answers) {
+    for (const [key, { name, points }] of answers) {
+      if (![5, 10, 15, 20, 25, 30].includes(points) || !key || !name || /[<>]/.test(name)) throw Error(title);
       const digest = createHash('sha256')
         .update(id + ':' + key)
         .digest('base64url');
-      if (!names.has(name)) names.set(name, names.size);
-      const fact = detail.match(/^(?:[0-9.]+ inwoners|Nummer [0-9]+ in 2025)/)?.[0] || '';
-      digests[digest] = [tier, names.get(name), fact];
+      digests[digest] = [idx.get(name), points, idx.get(key)];
     }
+    if (!Object.values(digests).some((a) => a[1] === 30)) throw Error(title);
     return { id, title, sub, tag, digests };
   }),
 );
+writeFileSync('backend/polderhop/lexicon.br', brotliCompressSync(Buffer.from(JSON.stringify(dictionary))));
 writeFileSync('backend/polderhop/questions.json', JSON.stringify(compiled));

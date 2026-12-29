@@ -1,20 +1,25 @@
 # Polderhop
 
-The game lives at `/polderhop/` and uses `POST /api/polderhop`. It runs in the portfolio container. Use the existing Redis configuration. The service needs GET, SET, ZCOUNT, ZRANGE, ZADD, EXPIRE and the fixed Lua compare-and-set script. Game keys use the separate `polderhop:` prefix. Include this prefix in future migrations. Keep the persistent seed when moving the service.
+Play at `/polderhop/` via `POST /api/polderhop`. The app uses the portfolio's configured Redis connection. Include `polderhop:` in future migrations. Keep the persistent daily seed. The fixed Lua compare-and-set script uses GET, SET, EXPIRE, ZADD and HINCRBY. The aggregate reads need HGETALL, ZCARD, ZCOUNT and ZRANGE.
 
-The Dutch calendar date and a server-side seed determine the six prompts. No cron job is needed. The timer starts on receiving the start or next request, with 750 ms of transport grace. One daily game per browser cookie. Practice draws six other questions. An opt-in score uses a generated pseudonym. There are no accounts or cross-device identity checks. Clearing cookies allows a new game. Game state and leaderboards expire after eight days of inactivity.
+## Rules and privacy
+
+- Amsterdam midnight determines the day. Seven categories rotate independently. All daily players see the same questions in the same order. Practice avoids today's prompts.
+- Thirty seconds per prompt. Unrecognized answers keep the same deadline. Tab requests one suggestion after three characters. A unique single-edit correction requires a second submission. The server accepts only an exact normalized answer or alias.
+- The six point bands range from 5 to 30. Ten metres per point. The full flight reaches 2,100 metres. Editorial tiers estimate what players might think of first. They stay fixed across a day.
+- Completed flights contribute to the daily score distribution and per-question counts once. Practice never contributes. The percentage is the fraction of all other complete flights strictly below the player's score, excluding ties from the numerator. The report distinguishes the estimated 30-point example from the least frequent submitted answers. It does not expose a list before the finish.
+- A public nickname is optional. Public ranks compare named players. Anonymous scores are included in the daily record. Game state and daily aggregates expire after eight days of inactivity. Clearing cookies allows a new game.
 
 ## Data
 
-The compiled question data lives under backend only. Answer keys are normalized and stored as per-question SHA-256 digests. These are intended to prevent casual spoilers. They cannot guarantee secrecy of common words in a public repository. Never include the raw source module in a commit, static build or Docker context. To rebuild with the local source, run `node scripts/compile-polderhop.mjs polderhop/lib/bank.js`. Preserve existing question IDs for in-progress rounds. Avoid changing the active pool during a competition day.
+Run `node scripts/compile-polderhop.mjs polderhop/lib/flight.js` with the private editorial source to regenerate the two server files together. Do not copy the source to the public repository, browser or Docker build context. The backend uses a compiled lexicon and question digests. The binary format does not guarantee confidentiality to readers of the public Git repository. Keep question and answer IDs stable during an active day.
 
-The five distance levels reflect curated ordering, ranks and source order. They do not measure actual player frequencies.
+- [Nederlandse Top 40](https://www.top40.nl/bijzondere-lijsten/top-100-nederlands-product-10s), [Kindertelevisie, Beeld & Geluid](https://wiki.beeldengeluid.nl/index.php/Canon_van_de_Nederlandse_kindertelevisie), [EU member states](https://european-union.europa.eu/principles-countries-history/eu-countries_nl)
 
 - [CBS places and municipalities 2025](https://www.cbs.nl/nl-nl/cijfers/detail/86097NED) and [municipal population at the start of January 2025](https://dataportal.cbs.nl/detail/CBS/37230ned)
-- [Dutch station names, September 2023](https://www.rijdendetreinen.nl/open-data/stations)
-- [SVB names 2025](https://www.svb.nl/nl/pers-en-nieuws/nieuwsberichten/noor-en-noah-de-populairste-kindernamen-van-2025)
 - [Elfstedentocht](https://elfstedentocht.frl/frl/route/), [KNVB](https://www.knvb.nl/node/70683), [OnsOranje](https://www.onsoranje.nl/teams/185184/uitslagen/wedstrijd/16478)
-- [Efteling](https://www.efteling.com/nl/park/attracties/sprookjesbos/sprookjes), [FEBO](https://www.febo.nl/assortiment/), [Rijksoverheid](https://www.rijksoverheid.nl/regering/over-de-regering/kabinetten-sinds-1945), [Koninklijk Huis](https://www.koninklijkhuis.nl/onderwerpen/koninklijk-huis/geschiedenis/koningen-en-koninginnen)
+
+- [Efteling](https://www.efteling.com/nl/park/attracties/sprookjesbos/sprookjes), [Rijksoverheid](https://www.rijksoverheid.nl/regering/over-de-regering/kabinetten-sinds-1945)
 
 ## Verification
 

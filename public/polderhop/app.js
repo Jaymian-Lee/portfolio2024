@@ -21,7 +21,7 @@ let sound = true,
   timer,
   toastTimeout,
   busy = false,
-  boost = false,
+  deadline = 0,
   boardVersion = 0,
   mode = 'daily';
 try {
@@ -54,14 +54,6 @@ function effect(type) {
     o.stop(t + 0.26);
   } catch {}
 }
-function jump(good = true) {
-  const f = $('#frog');
-  f.className = '';
-  void f.offsetWidth;
-  f.className = good ? 'leap' : 'splash';
-  effect(good ? 'jump' : 'miss');
-}
-$('#frog').onclick = () => jump();
 $('#sound').onclick = () => {
   sound = !sound;
   icon();
@@ -92,186 +84,393 @@ async function api(action, extra = {}) {
     );
   return r.json();
 }
+const pilot = $('#pilot');
+const escapeText = (v) => String(v).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const number = (n) => n.toLocaleString('nl-NL');
+const points = [5, 10, 15, 20, 25, 30];
+const alt = (s) => number(s.score * 10) + ' m';
+$('#scale').innerHTML =
+  Array.from(
+    { length: 8 },
+    (_, i) => '<small style="bottom:' + (i * 100) / 7 + '%">' + number(i * 300) + ' m</small>',
+  ).join('') + '<i></i>';
+const air = $('#air');
+for (let i = 0; i < 36; i++) {
+  const c = document.createElement('img');
+  c.src = 'cloud.svg';
+  c.alt = '';
+  c.style.cssText =
+    'left:' +
+    (((i * 37) % 120) - 18) +
+    '%;width:' +
+    (12 + ((i * 29) % 24)) +
+    '%;opacity:' +
+    (i % 3 === 0 ? 0.85 : 0.6) +
+    ';animation-delay:-' +
+    (i % 17) +
+    's';
+  c.style.bottom = (92 + i * 9) / 5.1 + '%';
+  air.append(c);
+}
+for (let i = 0; i < 64; i++) {
+  const st = document.createElement('span');
+  st.style.cssText =
+    'top:' +
+    ((i * 31) % 29) +
+    '%;left:' +
+    ((i * 43) % 100) +
+    '%;scale:' +
+    ((i % 4) * 0.2 + 0.2) +
+    ';animation-delay:-' +
+    i * 0.25 +
+    's';
+  air.append(st);
+}
+for (let j = 0; j < 3; j++) {
+  for (let i = 0; i < 5; i++) {
+    const bird = document.createElement('span');
+    bird.className = 'birds';
+    bird.style.cssText =
+      'bottom:' +
+      (60 + j * 120 + Math.abs(i - 2) * 2) / 5.1 +
+      '%;left:' +
+      (6 + 3 * i + j * 11) +
+      '%;scale:' +
+      (1 - i * 0.1);
+    air.append(bird);
+  }
+}
+function fly(s, earned) {
+  world.style.setProperty('--height', s.score * 10);
+  $('#altitude').textContent = alt(s);
+  pilot.querySelector('b')?.remove();
+  pilot.classList.remove('rise');
+  if (earned) {
+    void pilot.offsetWidth;
+    pilot.classList.add('rise');
+    const b = document.createElement('b');
+    b.textContent = '+' + earned * 10 + ' m';
+    pilot.append(b);
+  }
+}
 function home() {
   clearInterval(timer);
   mode = 'daily';
   world.className = '';
-  document.querySelector('#pond').style.left = '';
+  fly({ score: 0 });
   const label =
     daily?.phase === 'finish'
-      ? 'Bekijk je score'
+      ? 'Bekijk je vlucht'
       : daily && daily.phase !== 'home'
-        ? 'Speel verder'
-        : 'Speel vandaag';
+        ? 'Vlieg verder'
+        : 'Start dagvlucht';
   main.innerHTML =
     '<div class="home"><h1>' +
     pic('logo', 'Polderhop') +
-    '</h1><p class="intro">6 vragen over Nederland.<br>Hoe zeldzamer je antwoord, <br class="wide-break">hoe verder je springt!</p><div class="buttons">' +
+    '</h1><p class="intro">Zeven vragen. Eén luchtballon.<br>Hoe zeldzamer je antwoord,<br>hoe hoger je vliegt!</p><div class="buttons">' +
     btn('daily', pic('play') + label, 'primary') +
-    btn('practice', pic('gamepad') + 'Oefenen', 'practice') +
+    btn('practice', pic('gamepad') + 'Vrij oefenen', 'practice') +
     '</div></div>';
 }
 function hud(s) {
+  const n = s.history.length;
+  const dots = Array.from(
+    { length: s.total },
+    (_, i) =>
+      '<i class="' +
+      (i < n ? (s.history[i].points ? 'ok' : 'lost') : i === n && s.phase === 'ask' ? 'active' : '') +
+      '"></i>',
+  ).join('');
   return (
     '<div class="status"><span>' +
-    (mode === 'daily' ? 'Vandaag' : 'Oefenen') +
-    ' · ' +
-    Math.min(s.total, s.history.length + (s.phase === 'ask' ? 1 : 0)) +
+    (mode === 'daily' ? 'Vraag' : 'Oefen') +
+    ' ' +
+    Math.min(s.total, n + (s.phase === 'ask' ? 1 : 0)) +
     '/' +
     s.total +
-    '</span><span id="clock"></span><span>' +
+    '</span><div class="steps">' +
+    dots +
+    '</div><span class="points">' +
     pic('star') +
     s.score +
-    ' m</span></div>'
+    ' pt</span></div>'
   );
 }
+const helpText = btn('complete', 'Tab', '') + ' Vul aan · Enter verstuurt';
 function ask(s) {
   const q = s.question;
-  boost = false;
   main.innerHTML =
     '<section class="card">' +
     hud(s) +
-    '<div class="meter"><i></i></div><p class="tag">' +
+    '<div class="meter"><i></i></div><div class="tag">' +
     q.tag +
-    '</p><h2>' +
+    '</div><h2>' +
     q.title +
     '</h2><p class="sub">' +
     q.sub +
-    '</p><form class="ask"><input autofocus autocomplete="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" placeholder="Typ je antwoord…" required><button class="primary">Hop!</button></form><div class="actions">' +
-    (s.history.some((x) => x.double)
-      ? '<span>2× gebruikt</span>'
-      : btn('boost', pic('star') + 'Dubbele sprong', 'small')) +
-    btn('skip', 'Overslaan', 'plain') +
-    '</div></section>';
-  const input = $('input');
+    '</p><form class="ask"><input autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form><div class="actions"><div id="message" aria-live="polite">' +
+    helpText +
+    '</div><strong id="clock"></strong></div></section>';
+  const input = $('.ask input'),
+    bar = $('.meter i');
   input.focus({ preventScroll: true });
-  $('form').onsubmit = (e) => {
-    e.preventDefault();
-    if (input.value.trim()) send('answer', { answer: input.value, boost });
+  input.oninput = () => {
+    $('.ask').className = 'ask';
+    $('#message').className = '';
+    $('#message').innerHTML = helpText;
   };
-  const deadline = performance.now() + s.remaining;
-  const bar = $('.meter i');
+  input.onkeydown = (e) => {
+    if (
+      e.key === 'Tab' &&
+      !e.shiftKey &&
+      input.value.trim() &&
+      !$('.ask').classList.contains('fix') &&
+      !$('.ask').classList.contains('bad')
+    ) {
+      e.preventDefault();
+      send('complete', { answer: input.value });
+    }
+  };
+  $('.ask').onsubmit = (e) => {
+    e.preventDefault();
+    if (input.value.trim()) send('answer', { answer: input.value });
+  };
+  deadline = performance.now() + s.remaining;
   function tick() {
-    const left = Math.max(0, deadline - performance.now());
-    $('#clock').textContent = Math.ceil(left / 1000) + ' s';
-    bar.style.transform = 'scaleX(' + left / 25000 + ')';
-    if (left < 6000) bar.style.background = '#ff6e36';
-    if (!left && !busy) {
-      clearInterval(timer);
-      send('answer', { timeout: true });
+    const time = Math.max(0, deadline - performance.now());
+    $('#clock').textContent = Math.ceil(time / 1000) + ' s';
+    bar.style.transform = 'scaleX(' + time / 30000 + ')';
+    if (time < 6500) {
+      bar.style.background = '#f36540';
+      $('#clock').className = 'urgent';
+    }
+    if (!time && !busy) {
+      send('status', { expired: true });
     }
   }
+  clearInterval(timer);
   timer = setInterval(tick, 100);
   tick();
 }
+function feedback(f) {
+  const input = $('.ask input'),
+    msg = $('#message'),
+    form = $('.ask');
+  if (!input) return;
+  form.className = 'ask';
+  void form.offsetWidth;
+  if (f.suggestion) {
+    input.value = f.suggestion;
+    msg.textContent = 'Bedoel je dit? Druk op Enter of Vlieg!';
+    msg.className = 'confirm';
+    form.classList.add('fix');
+    effect();
+  } else {
+    msg.textContent = f.error;
+    msg.className = 'alert';
+    form.classList.add('bad');
+    effect('miss');
+    input.select();
+  }
+  input.focus({ preventScroll: true });
+}
 function result(s) {
-  const r = s.history.at(-1);
+  const r = s.history.at(-1),
+    v = r.points;
   main.innerHTML =
     '<section class="card result" aria-live="polite">' +
     hud(s) +
-    '<h3>' +
+    '<div class="rating" data-tier="' +
+    v +
+    '">' +
     r.label +
-    '</h3><h2 class="' +
-    (r.distance ? '' : 'miss') +
+    '</div><h2>' +
+    escapeText(r.answer || 'De wind viel weg') +
+    '</h2><div class="earned ' +
+    (v ? '' : 'empty') +
     '">+' +
-    r.distance +
-    ' m</h2><p>' +
-    (r.answer || 'Geen sprong deze keer.') +
-    (r.double ? ' · 2×' : '') +
-    '</p><p class="sub">' +
-    (r.detail || '') +
+    v +
+    ' pt</div><div class="raritybar">' +
+    points.map((n) => '<i data-tier="' + n + '" class="' + (n <= v ? 'full' : '') + '"></i>').join('') +
+    '</div><p>' +
+    (v ? 'Je stijgt ' + v * 10 + ' meter!' : 'Je blijft op ' + alt(s) + '.') +
     '</p>' +
-    btn('next', 'Volgende vraag ' + pic('play'), 'primary') +
+    btn('next', (s.phase === 'finish' ? 'Bekijk uitslag ' : 'Volgende vraag ') + pic('play'), 'primary') +
     '</section>';
   $('[data-action=next]').focus({ preventScroll: true });
 }
-function finish(s) {
-  const hits = s.history.filter((r) => r.distance);
-  const last = s.history.at(-1);
-  const publish =
-    mode === 'practice'
-      ? '<p class="sub">Oefenronde · telt niet mee voor het klassement</p>'
-      : s.posted
-        ? btn('board', 'Jouw plek · #' + s.posted.place, 'small')
-        : '<p>Kies je naam voor het dagklassement</p><div class="buttons"><select aria-label="Spelersnaam">' +
-          s.names.map((n) => '<option>' + n + '</option>').join('') +
-          '</select>' +
-          btn('publish', 'Plaats score', 'small') +
-          '</div>';
-  main.innerHTML =
-    '<section class="card finish"><p class="tag">' +
-    last.label +
+function details(s, r, i) {
+  const d = s.report.breakdown[i],
+    n = s.report.total;
+  const pct = (count) => Math.round((count * 100) / n);
+  const text = d.rows.length
+    ? d.rows.filter((x) => x.count === d.rows[0].count).map((x) => escapeText(x.name))
+    : [];
+  return (
+    '<details><summary><em>' +
+    (i + 1) +
+    '</em><span>' +
+    r.tag +
+    '</span><strong>' +
+    escapeText(r.answer || 'Tijd om') +
+    '</strong><b data-tier="' +
+    r.points +
+    '">' +
+    r.points +
+    ' pt</b></summary><article><h4>' +
+    r.title +
+    '</h4><p>' +
+    r.label +
     ' · ' +
-    (last.answer ? last.answer + ' · ' : '') +
-    '+' +
-    last.distance +
-    ' m</p><h2>' +
-    (hits.length === 6
-      ? 'Zes op een rij!'
-      : hits.length >= 3
-        ? 'Lekker gesprongen!'
-        : 'De overkant bereikt!') +
-    '</h2><div class="score">' +
-    s.score +
-    ' m</div><p class="sub">' +
-    hits.length +
-    ' van 6 goed · ' +
-    dateLabel(s.day) +
+    r.points +
+    ' van 30 punten</p>' +
+    (n && r.answer
+      ? '<p>Jouw antwoord · ' + d.mine + ' van de ' + n + ' spelers (' + pct(d.mine) + '%).</p>'
+      : '') +
+    '<p><strong>Voor 30 punten</strong> · ' +
+    escapeText(d.example) +
     '</p>' +
+    (text.length
+      ? '<p><strong>Minst gekozen</strong> · ' +
+        text.slice(0, 3).join(', ') +
+        (text.length > 3 ? ' en ' + (text.length - 3) + ' andere' : '') +
+        ' (' +
+        d.rows[0].count +
+        '×)</p>'
+      : '') +
+    (n
+      ? '<h4>Alle antwoorden van vandaag</h4><div class="histogram">' +
+        d.rows
+          .map(
+            (x) =>
+              '<div class="line ' +
+              (x.name === r.answer ? 'mine' : '') +
+              '" style="--pct:' +
+              pct(x.count) +
+              '%"><span>' +
+              escapeText(x.name) +
+              (x.name === r.answer ? ' · jij' : '') +
+              '</span><small>' +
+              x.count +
+              '× · ' +
+              pct(x.count) +
+              '%</small><b>' +
+              x.points +
+              ' pt</b></div>',
+          )
+          .join('') +
+        (n > d.correct ? '<div class="line"><span>Tijd om</span>' + (n - d.correct) + '×</div>' : '') +
+        '</div>'
+      : '') +
+    '</article></details>'
+  );
+}
+function finish(s) {
+  const { total, best, percent, leader } = s.report,
+    d = mode === 'daily';
+  const comparison = !d
+    ? 'Oefenvlucht · telt niet mee voor vandaag'
+    : percent === null
+      ? 'Je bent de eerste vandaag. Kom straks terug om te vergelijken.'
+      : 'Hoger dan ' + percent + '% van de andere spelers · ' + total + ' vluchten voltooid.';
+  const publish = !d
+    ? ''
+    : s.posted
+      ? btn('board', pic('cup') + escapeText(s.posted.name) + ' · #' + s.posted.place, 'small posted')
+      : '<form class="publish"><input name="name" aria-label="Je spelersnaam" placeholder="Kies je spelersnaam" maxlength="18" minlength="2" required autocomplete="nickname"><button class="primary">Plaats score</button></form><small>Je naam wordt zichtbaar in het dagklassement.</small>';
+  main.innerHTML =
+    '<section class="card finalCard"><div class="tag">' +
+    (d ? 'Dagvlucht' : 'Vrij oefenen') +
+    ' · ' +
+    dateLabel(s.day) +
+    '</div><h2>' +
+    alt(s) +
+    ' boven de polder!</h2><div class="total"><div><strong>' +
+    s.score +
+    '</strong><small>van 210 punten</small></div><div><strong>' +
+    s.history.filter((x) => x.points).length +
+    '/7</strong><small>goed</small></div><div><strong>' +
+    (d ? best : Math.max(...s.history.map((x) => x.points))) +
+    '</strong><small>' +
+    (d ? 'dagrecord' : 'beste antwoord') +
+    '</small></div></div><p>' +
+    comparison +
+    '</p>' +
+    (leader
+      ? '<p class="leader">' +
+        pic('cup') +
+        ' Bovenaan in het klassement · ' +
+        escapeText(leader.name) +
+        ' (' +
+        leader.score +
+        ' pt)</p>'
+      : '') +
     publish +
-    '<details><summary>Jouw zes sprongen</summary>' +
-    s.history
-      .map(
-        (r) =>
-          '<div class="line"><span>' +
-          r.tag +
-          '<br>' +
-          r.title +
-          '</span><strong>' +
-          (r.answer || r.label) +
-          '<br>' +
-          (r.double ? '2× · ' : '') +
-          r.distance +
-          ' m</strong></div>',
-      )
-      .join('') +
-    '</details><div class="buttons">' +
+    '<div class="breakdown"><h3>Je antwoorden</h3><p class="sub">Tik op een vraag voor de zeldzaamste antwoorden.</p>' +
+    s.history.map((r, i) => details(s, r, i)).join('') +
+    '</div><div class="buttons">' +
     btn('share', 'Deel score', 'primary small') +
+    (d ? btn('refresh', 'Ververs', 'small') : '') +
     btn('practice', 'Oefenen', 'small') +
     btn('home', 'Startscherm', 'plain') +
     '</div></section>';
+  const form = $('.publish');
+  if (form) {
+    try {
+      form.elements.name.value = localStorage.phName || '';
+    } catch {}
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      send('publish', { name: form.elements.name.value });
+    };
+  }
+  if (s.feedback?.error) toast(s.feedback.error);
 }
 async function send(action, extra = {}) {
   if (busy) return;
   busy = true;
   const prev = state;
+  const form = $('.ask');
+  const t = performance.now();
   try {
-    const s = await api(action, { turn: state?.turn, ...extra });
-    clearInterval(timer);
+    const s = await api(action === 'refresh' ? 'status' : action, { turn: prev?.turn, ...extra });
     state = s;
     if (mode === 'daily') daily = s;
     $('time').textContent = dateLabel(s.day);
-    if (action === 'status' || s.phase === 'home') {
+    if (s.phase === 'home' || (action === 'status' && !extra.expired)) {
       home();
-      if (action !== 'status') toast('Een nieuwe dag! Je kunt weer spelen.');
       return;
     }
-    world.className = 'playing';
-    const pond = document.querySelector('#pond');
-    pond.style.left = 27 + (s.score / 700) * 46 + '%';
-    if (!pond.querySelector('.distance'))
-      pond.insertAdjacentHTML('beforeend', '<span class="distance"></span>');
-    pond.querySelector('.distance').textContent = s.score + ' m';
-    if (s.phase === 'ask') ask(s);
-    if (s.phase === 'result') result(s);
-    if (s.phase === 'finish') finish(s);
-    if (action === 'answer' && prev?.turn !== s.turn) jump(!!s.history.at(-1)?.distance);
+    if (s.feedback && s.phase === 'ask' && form && prev?.turn === s.turn) {
+      deadline = Math.min(deadline, performance.now() + s.remaining);
+      if (form.querySelector('input').value === extra.answer) feedback(s.feedback);
+      return;
+    }
+    clearInterval(timer);
+    const moved = s.history.length > (prev?.history?.length || 0) && action !== 'start';
+    const gain = moved ? s.history.at(-1)?.points : 0;
+    world.className = s.phase === 'finish' && !moved ? 'final' : 'flying';
+    fly(s, gain);
+    if (moved) effect(gain ? 'jump' : 'miss');
     else if (action !== 'status') effect();
-    if (action === 'publish') board();
+    if (s.phase === 'ask') {
+      s.remaining = Math.max(0, s.remaining - (performance.now() - t) / 2);
+      ask(s);
+    }
+    if (s.phase === 'result' || (s.phase === 'finish' && moved)) result(s);
+    else if (s.phase === 'finish') {
+      finish(s);
+      if (action === 'publish' && s.posted) {
+        try {
+          localStorage.phName = s.posted.name;
+        } catch {}
+        board();
+      }
+    }
+    if (action !== 'publish' && action !== 'refresh') window.scrollTo(0, 0);
   } catch (err) {
+    if (extra.expired) deadline = performance.now() + 3000;
     toast(err.name === 'Error' ? err.message : 'Verbinding kwijt. Probeer het opnieuw.');
-    if (action === 'answer' && extra.timeout)
-      timer = setTimeout(() => send('answer', { timeout: true }), 3500);
   } finally {
     busy = false;
   }
@@ -287,11 +486,14 @@ modal.onclick = (e) => {
 $('#help').onclick = () => {
   boardVersion++;
   dialog(
-    'Hoe speel je?',
-    `<ol><li>Iedereen krijgt dezelfde zes vragen. Typ binnen <b>25 seconden</b> één goed antwoord en druk op Hop!</li><li>Kies iets wat minder mensen zouden bedenken. Een goed antwoord brengt je <b>10, 25, 50, 75 of 100 meter</b> verder.</li><li>Zet vóór je antwoord één keer de <b>dubbele sprong</b> aan. Mis? Dan ben je hem kwijt.</li></ol><p>Om middernacht in Nederland begint een nieuwe ronde. Oefen zo vaak je wilt. Alleen je dagscore telt mee.</p><details><summary>Hoe werkt de score?</summary><p>De vijf niveaus liggen vooraf vast. Ze zijn een inschatting op basis van bekendheid, ranglijsten en de volgorde in de vragenbank. Ze zijn geen gemeten percentages. Het maximum is 700 meter.</p><p>Hoofdletters, accenten en leestekens maken niet uit. We herkennen een aantal alternatieve namen en kleine tikfouten. Een geldig antwoord kan nog ontbreken.</p></details><details><summary>Gegevens en privacy</summary><p>Onder meer CBS (woonplaatsen en inwonertallen 2025), SVB (kindernamen 2025), Rijden de Treinen (september 2023), KNVB, Efteling en Rijksoverheid.</p><p>Een functionele cookie bewaart je speler-ID. Je spel en eventuele openbare score bewaren we acht dagen na de laatste wijziging. Je kiest zelf of je score met een speelse naam in de lijst komt. Je geluidskeuze blijft op dit apparaat.</p></details>` +
+    'Hoe vlieg je?',
+    `<ol><li>Elke dag dezelfde zeven vragen voor iedereen. Je hebt <b>30 seconden</b> per vraag.</li><li>Een goed antwoord telt meteen. Bij rood probeer je het gewoon opnieuw. Alleen als de tijd op is, krijg je nul punten.</li><li>Typ minstens drie letters en druk op <b>Tab</b> om aan te vullen. Zie je een verbetering? Bevestig met Enter of Vlieg!</li><li>Hoe minder voor de hand liggend, hoe hoger. Eén punt is tien meter. De top ligt op <b>2.100 meter</b>.</li></ol><div class="raritybar">` +
+      points.map((n) => '<b data-tier="' + n + '">' + n + '</b>').join('') +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Een cookie onthoudt je speler-ID. We bewaren je spel, tellingen en score acht dagen na de laatste wijziging. Alleen als je zelf een naam kiest en je score plaatst, verschijnt die in het klassement. Geluid en je naam onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, Rijksoverheid en de Nederlandse Top 40. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
+
 async function board(yesterday = false) {
   const version = ++boardVersion;
   const tabs =
@@ -317,11 +519,11 @@ async function board(yesterday = false) {
                 '"><strong>#' +
                 r.place +
                 '</strong><span>' +
-                r.name +
+                escapeText(r.name) +
                 (r.me ? ' (jij)' : '') +
                 '</span>' +
                 r.score +
-                ' m</div>',
+                ' pt</div>',
             )
             .join('')
         : yesterday
@@ -332,22 +534,21 @@ async function board(yesterday = false) {
   }
 }
 $('#board').onclick = () => board();
+
 async function share() {
-  const tiles = state.history
-    .map((r) =>
-      r.distance === 0 ? '🟦' : r.double ? '⭐' : r.distance >= 75 ? '🟧' : r.distance >= 50 ? '🟨' : '🟩',
-    )
-    .join('');
+  const tiles = state.history.map((r) => ['⬜', '🟫', '🟩', '🟦', '🟪', '🟥', '🟨'][r.points / 5]).join('');
   const text =
     '🐸 Polderhop · ' +
-    (mode === 'practice' ? 'Oefenronde' : dateLabel(state.day)) +
+    (mode === 'practice' ? 'Oefenvlucht' : dateLabel(state.day)) +
     ' · ' +
     state.score +
-    ' m\n' +
+    '/210 pt · ' +
+    alt(state) +
+    '\n' +
     tiles +
-    '\nSpring jij verder? ' +
+    '\nVlieg jij hoger? ' +
     location.origin +
-    location.pathname;
+    '/polderhop/';
   try {
     if (navigator.share) await navigator.share({ text });
     else {
@@ -355,7 +556,7 @@ async function share() {
       toast('Score gekopieerd!');
     }
   } catch (e) {
-    if (e.name !== 'AbortError') dialog('Deel je score', '<p>' + text + '</p>');
+    if (e.name !== 'AbortError') dialog('Deel je score', '<p>' + escapeText(text) + '</p>');
   }
 }
 document.addEventListener('click', (e) => {
@@ -365,6 +566,7 @@ document.addEventListener('click', (e) => {
     case 'home':
       modal.close();
       home();
+      window.scrollTo(0, 0);
       break;
     case 'daily':
       mode = 'daily';
@@ -375,20 +577,17 @@ document.addEventListener('click', (e) => {
       send('start', { reset: true });
       break;
     case 'next':
-      send('next');
+      if (state.phase === 'finish') {
+        world.className = 'final';
+        finish(state);
+        window.scrollTo(0, 0);
+      } else send('next');
       break;
-    case 'skip':
-      send('answer');
+    case 'refresh':
+      send('refresh');
       break;
-    case 'boost':
-      boost = !boost;
-      button.setAttribute('aria-pressed', String(boost));
-      button.innerHTML = pic('star') + (boost ? '2× actief' : 'Dubbele sprong');
-      $('input').focus();
-      effect();
-      break;
-    case 'publish':
-      send('publish', { name: $('select').value });
+    case 'complete':
+      send('complete', { answer: $('.ask input').value });
       break;
     case 'board':
     case 'today':

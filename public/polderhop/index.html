@@ -8,7 +8,7 @@
     <title>Polderhop · De dagelijkse Nederlandquiz</title>
     <meta
       name="description"
-      content="Spring met je kikker door Nederland. Zes vragen per dag, één gouden sprong. Hoe ver kom jij?"
+      content="Stijg op boven Nederland. Zeven vragen per dag. Hoe zeldzamer je antwoord, hoe hoger je vliegt."
     />
     <meta name="theme-color" content="#047ff8" />
     <meta property="og:image" content="https://www.jaymian-lee.nl/polderhop/share.png" />
@@ -19,7 +19,12 @@
   </head>
   <body>
     <div id="world">
-      <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div id="land"></div>
+      <div id="air" aria-hidden="true"></div>
+      <div id="scale" aria-hidden="true"></div>
+      <div id="pilot">
+        <img src="balloon.webp" alt="Kikker in een oranje luchtballon" /><output id="altitude">0 m</output>
+      </div>
       <header>
         <div class="date"><img src="calendar.svg" alt="" /><time></time></div>
         <nav>
@@ -31,14 +36,6 @@
         </nav>
       </header>
       <main></main>
-      <div id="pond">
-        <div class="ripples"></div>
-        <div class="raft">
-          <img class="leaf" src="pad.svg" alt="" />
-          <img class="bloom" src="flower.svg" alt="" />
-          <button id="frog" aria-label="Laat de kikker springen"><img src="frog.svg" alt="" /></button>
-        </div>
-      </div>
       <div id="toast" role="status" hidden></div>
     </div>
     <dialog aria-labelledby="modal-title">

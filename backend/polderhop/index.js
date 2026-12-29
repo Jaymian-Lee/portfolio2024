@@ -1,6 +1,6 @@
 'use strict';
 const { createHash } = require('node:crypto');
-const { advance, nonce, dayKey } = require('./game');
+const { advance, nonce, dayKey, report } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const hits = new Map();
@@ -24,7 +24,7 @@ async function rank(board, score) {
 async function leaderboard(day, board, player) {
   const [raw, game] = await kvPipeline([
     ['ZRANGE', board, '0', '19', 'REV', 'WITHSCORES'],
-    ['GET', 'polderhop:' + day + ':daily:' + player],
+    ['GET', 'polderhop:flight:' + day + ':daily:' + player],
   ]);
   const rows = [];
   for (let i = 0; i < raw.length; i += 2) {
@@ -47,7 +47,7 @@ async function run(player, body, now) {
   let day = dayKey(now);
   if (body.action === 'board' && body.yesterday)
     day = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
-  const prefix = 'polderhop:' + day + ':',
+  const prefix = 'polderhop:flight:' + day + ':',
     board = prefix + 'board';
   if (body.action === 'board') return leaderboard(day, board, player);
   const mode = body.mode === 'practice' ? 'practice' : 'daily';
@@ -56,7 +56,15 @@ async function run(player, body, now) {
   // A stale tab may read a turn but cannot score it twice.
   for (let i = 0; i < 3; i++) {
     const raw = await kvCommand(['GET', key]);
-    const { view, g, changed, publish } = advance(raw && JSON.parse(raw), body, day, salt, mode, player, now);
+    const { view, g, changed, publish, completed } = advance(
+      raw && JSON.parse(raw),
+      body,
+      day,
+      salt,
+      mode,
+      player,
+      now,
+    );
     if (
       changed &&
       !(await polderhopCommit(
@@ -66,9 +74,11 @@ async function run(player, body, now) {
         JSON.stringify(g),
         publish ? g.score : null,
         publish ? player + '|' + g.posted : null,
+        completed ? { player, score: g.score, choices: g.history.map((r) => r.choice) } : null,
       ))
     )
       continue;
+    if (view.phase === 'finish') view.report = mode === 'daily' ? await stats(prefix, g) : report(g);
     if (g?.posted) view.posted = { place: await rank(board, g.score), name: g.posted };
     return view;
   }
@@ -99,7 +109,7 @@ module.exports = async function polderhop(req, res) {
     return res.status(400).json({ error: 'json' });
   }
   if (
-    !['status', 'board', 'start', 'next', 'answer', 'publish'].includes(body?.action) ||
+    !['status', 'board', 'start', 'next', 'answer', 'complete', 'publish'].includes(body?.action) ||
     JSON.stringify(body).length > 1024
   )
     return res.status(400).json({ error: 'action' });
@@ -120,3 +130,19 @@ module.exports = async function polderhop(req, res) {
     return res.status(503).json({ error: 'Tijdelijk niet beschikbaar' });
   }
 };
+async function stats(prefix, g) {
+  const all = prefix + 'all';
+  const [raw, total, lower, best, leaders] = await kvPipeline([
+    ['HGETALL', prefix + 'counts'],
+    ['ZCARD', all],
+    ['ZCOUNT', all, '-inf', '(' + g.score],
+    ['ZRANGE', all, '0', '0', 'REV', 'WITHSCORES'],
+    ['ZRANGE', prefix + 'board', '0', '0', 'REV', 'WITHSCORES'],
+  ]);
+  const counts = Array.isArray(raw)
+    ? Object.fromEntries(Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i], raw[2 * i + 1]]))
+    : raw || {};
+  const info = report(g, counts, Number(total), Number(lower), Number(best[1]) || 0);
+  if (leaders.length) info.leader = { name: leaders[0].split('|')[1], score: Number(leaders[1]) };
+  return info;
+}

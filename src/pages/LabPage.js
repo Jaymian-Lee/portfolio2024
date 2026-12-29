@@ -55,8 +55,8 @@ const projects = {
       action: 'Speel Polderhop',
       category: 'games',
       badge: 'Daily Quiz',
-      logo: '/polderhop/frog.svg',
-      description: 'Spring door de polder met zes vragen per dag. Hoe zeldzamer je antwoord, hoe verder je kikker springt.',
+      logo: '/polderhop/balloon.webp',
+      description: 'Vlieg met je kikker boven Nederland. Zeven vragen per dag, tot 30 punten per antwoord. Hoe hoog kom jij?',
       tags: ['NL', 'Pixel art', 'Leaderboard']
     },
     {
@@ -132,8 +132,8 @@ const projects = {
       action: 'Play Polderhop',
       category: 'games',
       badge: 'Daily Quiz',
-      logo: '/polderhop/frog.svg',
-      description: 'Play six daily questions about the Netherlands in Dutch. Rare answers make your frog jump farther.',
+      logo: '/polderhop/balloon.webp',
+      description: 'Take a hot air balloon over the Netherlands. Seven daily questions in Dutch. Rare answers lift you higher.',
       tags: ['NL', 'Pixel art', 'Leaderboard']
     },
     {
