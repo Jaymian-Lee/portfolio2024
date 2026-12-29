@@ -23,14 +23,18 @@ const current = groups.map((group) => group.filter((q) => !q.retired));
 for (const q of questions) {
   q.entries = new Map();
   q.byId = new Map();
-  for (const [id, points, k] of Object.values(q.digests)) {
+  for (const [id, points, k] of q.rows) {
     const item = q.byId.get(id) || { id, points, name: words[id] };
     q.entries.set(words[k], item);
     q.byId.set(id, item);
     if (points === 30 && !q.example) q.example = words[id];
   }
   for (const v of q.byId.values()) if (!q.entries.has(norm(v.name))) q.entries.set(norm(v.name), v);
-  delete q.digests;
+  delete q.rows;
+}
+// Only build fuzzy indexes for questions a player actually types in.
+function prepareSearch(q) {
+  if (q.search) return;
   // Keep alternative spellings tied to the original score and counter.
   q.search = new Map(q.entries);
   const variants = new Map();
@@ -107,6 +111,7 @@ function distance(a, b, limit) {
 }
 function suggest(q, key) {
   if (key.length < 2) return;
+  prepareSearch(q);
   if (q.search.has(key)) return q.search.get(key).name;
   const prefix = q.completions.find(([k]) => k.startsWith(key))?.[1].name;
   if (prefix) return prefix;
@@ -131,6 +136,7 @@ function match(q, raw) {
   const key = norm(raw);
   const exact = q.entries.get(key);
   if (exact) return { exact, suggestion: exact.name };
+  prepareSearch(q);
   const bare = norm(raw.trim().replace(/^(de|het|een|the|a|an)\s+/i, ''));
   const keys = bare && bare !== key ? [key, bare] : [key];
   for (const k of keys) {

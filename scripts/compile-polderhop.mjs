@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { pathToFileURL } from 'node:url';
@@ -19,17 +18,14 @@ dictionary.push(...[...words].sort());
 const idx = new Map(dictionary.map((name, i) => [name, i]));
 const compiled = groups.map((g) =>
   g.map(({ id, title, sub, tag, answers, retired }) => {
-    const digests = {};
+    const rows = [];
     for (const [key, { name, points }] of answers) {
       if (![5, 10, 15, 20, 25, 30].includes(points) || !key || !name || /[<>]/.test(name)) throw Error(title);
-      const digest = createHash('sha256')
-        .update(id + ':' + key)
-        .digest('base64url');
-      digests[digest] = [idx.get(name), points, idx.get(key)];
+      rows.push([idx.get(name), points, idx.get(key)]);
     }
-    if (!Object.values(digests).some((a) => a[1] === 30)) throw Error(title);
-    return { id, title, sub, tag, ...(retired ? { retired: true } : {}), digests };
+    if (!rows.some((a) => a[1] === 30)) throw Error(title);
+    return { id, title, sub, tag, ...(retired ? { retired: true } : {}), rows };
   }),
 );
-writeFileSync('backend/polderhop/lexicon.br', brotliCompressSync(Buffer.from(JSON.stringify(dictionary))));
+writeFileSync(path, brotliCompressSync(Buffer.from(JSON.stringify(dictionary))));
 writeFileSync('backend/polderhop/questions.json', JSON.stringify(compiled));
