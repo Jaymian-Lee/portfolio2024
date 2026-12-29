@@ -178,12 +178,13 @@ function ask(s) {
   main.innerHTML =
     hud(s) +
     `<section class="panel dock">
-    <form class="ask"><input enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form>
+    <form class="ask" novalidate><input enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" aria-describedby="message" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form>
     <div id="message" aria-live="polite">${helpText}</div></section>`;
   const input = $('.ask input'),
     bar = $('.meter i');
   input.focus({ preventScroll: true });
   input.oninput = () => {
+    input.removeAttribute('aria-invalid');
     $('.ask').className = 'ask';
     $('#message').className = '';
     $('#message').innerHTML = helpText;
@@ -202,7 +203,8 @@ function ask(s) {
   };
   $('.ask').onsubmit = (e) => {
     e.preventDefault();
-    if (input.value.trim()) send('answer', { answer: input.value });
+    if (!input.value.trim()) return feedback({ error: 'Typ eerst een antwoord!' });
+    send('answer', { answer: input.value });
   };
   deadline = performance.now() + s.remaining;
   function tick() {
@@ -229,12 +231,14 @@ function feedback(f) {
   form.className = 'ask';
   void form.offsetWidth;
   if (f.suggestion) {
+    input.removeAttribute('aria-invalid');
     input.value = f.suggestion;
     msg.textContent = 'Bedoel je dit? Druk op Enter of Vlieg!';
     msg.className = 'confirm';
     form.classList.add('fix');
     effect();
   } else {
+    input.setAttribute('aria-invalid', 'true');
     msg.textContent = f.error;
     msg.className = 'alert';
     form.classList.add('bad');
