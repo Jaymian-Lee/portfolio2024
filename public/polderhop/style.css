@@ -67,6 +67,7 @@ h2,
 h3,
 .status,
 .rating,
+#lab,
 .date,
 .total,
 .badge,
@@ -194,19 +195,21 @@ h2 {
 }
 header {
   display: flex;
+  gap: 7px;
   align-items: center;
-  justify-content: space-between;
   position: absolute;
   inset: max(16px, env(safe-area-inset-top)) 21px auto;
   z-index: 3;
 }
 nav,
+#lab,
 .date {
   display: flex;
   align-items: center;
   gap: 7px;
 }
 .date,
+#lab,
 nav button {
   background: #15243be8;
   clip-path: var(--pixel);
@@ -218,8 +221,29 @@ nav button {
   padding: 0 9px;
   text-transform: uppercase;
 }
+#lab {
+  color: var(--cream);
+  text-decoration: none;
+  white-space: nowrap;
+  gap: 0;
+}
+#lab span {
+  margin-right: 0.3em;
+}
+#lab svg {
+  width: 16px;
+  fill: var(--gold);
+  margin-right: 6px;
+}
+#lab:focus-visible {
+  outline-offset: -3px;
+}
+#lab:hover,
 nav button:hover {
   background: #2b4662;
+}
+nav {
+  margin-left: auto;
 }
 nav button {
   min-width: 36px;
@@ -1102,9 +1126,25 @@ dialog summary {
 @media (max-width: 620px) {
   header {
     inset: max(10px, env(safe-area-inset-top)) 11px auto;
+    gap: 5px;
   }
+  #lab span,
   #board span {
     display: none;
+  }
+  #lab {
+    font-size: 16px;
+    padding-inline: 7px;
+  }
+  .date {
+    min-width: 0;
+  }
+  #zone {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #altitude {
+    flex-shrink: 0;
   }
   #world:not(.final) {
     padding: calc(59px + env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom));
@@ -1416,11 +1456,9 @@ dialog summary {
 }
 @media (max-width: 370px) {
   #zone {
-    max-width: 92px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: none;
   }
-  .date img {
+  #world:not(.flying) .date img {
     display: none;
   }
   .total {

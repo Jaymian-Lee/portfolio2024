@@ -579,6 +579,26 @@ $('#close').onclick = () => modal.close();
 modal.onclick = (e) => {
   if (e.target === modal) modal.close();
 };
+const lab = $('#lab');
+if (document.referrer) {
+  const from = new URL(document.referrer);
+  if (from.origin === location.origin && /^\/lab\/?$/.test(from.pathname)) lab.href = '/lab';
+}
+lab.onclick = (event) => {
+  if (!$('.ask') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  dialog(
+    'Terug naar Lab?',
+    '<p>De tijd voor deze vraag loopt door als je weggaat.</p>' +
+      '<div class="buttons"><button class="primary" id="stay">Speel verder</button><button id="leave">Naar Lab</button></div>',
+  );
+  $('#stay').onclick = () => {
+    modal.close();
+    $('.ask input')?.focus({ preventScroll: true });
+  };
+  $('#leave').onclick = () => location.assign(lab.href);
+  $('#stay').focus();
+};
 $('#help').onclick = () => {
   boardVersion++;
   dialog(
