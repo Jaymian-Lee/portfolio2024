@@ -63,7 +63,8 @@ async function dailyPlayer(prefix, user, action) {
   ]);
   if (known) return known;
   const owner = raw && JSON.parse(raw).owner;
-  const id = owner && owner !== user.account ? user.account : user.device;
+  const id = user.provider === 'supabase' && !raw ? user.account :
+    owner && owner !== user.account ? user.account : user.device;
   if (action === 'board' || (!raw && action !== 'start')) return id;
   const [, bound] = await kvPipeline([
     ['SET', link, id, 'NX', 'EX', 691200],
@@ -84,8 +85,11 @@ async function run(user, body, now) {
   const salt = body.action === 'start' ? await getSeed() : '';
   for (let i = 0; i < 3; i++) {
     const raw = await kvCommand(['GET', key]);
+    const previous = raw && JSON.parse(raw);
+    if (previous?.authOwner && previous.authOwner !== user.account)
+      throw Object.assign(Error('account required'), { status: 401 });
     const { view, g, changed, completed } = advance(
-      raw && JSON.parse(raw),
+      previous,
       body,
       day,
       salt,
@@ -93,9 +97,11 @@ async function run(user, body, now) {
       player,
       now,
     );
-    const claim = mode === 'daily' && user.account && view.phase === 'finish' && !g.owner;
+    const claim = mode === 'daily' && user.account && g &&
+      (user.provider === 'supabase' ? !g.authOwner : view.phase === 'finish' && !g.owner);
     if (claim) {
       g.owner = user.account;
+      if (user.provider === 'supabase') g.authOwner = user.account;
       delete g.posted;
     }
     if (
@@ -109,7 +115,7 @@ async function run(user, body, now) {
     )
       continue;
     const signedIn = Boolean(user.account);
-    view.profile = { signedIn, name: user.name || guestName(user.device, day) };
+    view.profile = { signedIn, name: user.name || guestName(user.device, day), ...(signedIn ? { provider: user.provider } : {}) };
     if (view.phase === 'finish') {
       if (mode === 'practice') view.report = report(g);
       else {
@@ -162,7 +168,14 @@ module.exports = async function polderhop(req, res) {
     const user = await identity(req, res);
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
     return res.status(200).json(await run(user, body, now));
-  } catch {
+  } catch (error) {
+    if (error.status === 401) {
+      const current = res.getHeader('Set-Cookie');
+      res.setHeader('Set-Cookie', [...(current ? [].concat(current) : []),
+        'ph=; HttpOnly; SameSite=Strict; Path=/api/polderhop; Max-Age=0' +
+        (process.env.NODE_ENV === 'production' ? '; Secure' : '')]);
+      return res.status(401).json({error:'Je sessie is verlopen. Log opnieuw in.'});
+    }
     return res.status(503).json({ error: 'Tijdelijk niet beschikbaar' });
   }
 };

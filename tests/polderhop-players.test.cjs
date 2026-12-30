@@ -159,3 +159,36 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(board.rows.at(-1).place, 27);
   assert.ok(board.rows.at(-1).me);
 });
+
+test('verified Supabase identity binds a guest flight to the account, resumes on a second device and blocks the old guest cookie', async t => {
+  store.clear(); scores.clear(); Object.keys(counts).forEach(k => delete counts[k]);
+  t.mock.method(Date, 'now', () => Date.parse('2027-01-04T13:00:00Z'));
+  const passwordAuth = require('../backend/polderhop/account');
+  t.mock.method(passwordAuth, 'enabled', () => true);
+  t.mock.method(passwordAuth, 'resolveSession', async req => {
+    const id = req.headers.cookie.includes('ph_access=account-token-one') ? 'a' : 'b';
+    return {user:{id:'00000000-0000-4000-8000-00000000000'+(id==='a'?'1':'2'),username:id==='a'?'Vliegpiloot':'AnderePiloot'}};
+  });
+  const a = nonce(), b = nonce(), third = nonce();
+  async function send(device, token, action, extra={}, expected=200) {
+    const req = {method:'POST',headers:{host:'www.jaymian-lee.nl',origin:'https://www.jaymian-lee.nl','x-polderhop':'1','content-type':'application/json',cookie:'ph='+device+(token?'; ph_access='+token:'')}, body:{action,...extra}};
+    let body, status, header = {};
+    await handler(req, {setHeader(k,v){header[k]=v;},getHeader(k){return header[k];},status(n){status=n;return this;},json(data){body=data;return this;}});
+    assert.equal(status,expected,action);
+    return {body,header};
+  }
+  const guest = (await send(a,null,'start')).body;
+  assert.equal(guest.profile.signedIn,false);
+  const started = (await send(a,'account-token-one','status')).body;
+  assert.equal(started.profile.provider,'supabase');
+  assert.equal(started.turn,guest.turn);
+  assert.equal(started.profile.name,'Vliegpiloot');
+  const same = (await send(b,'account-token-one','start')).body;
+  assert.equal(same.turn,guest.turn);
+  assert.equal(same.profile.name,'Vliegpiloot');
+  const blocked = await send(a,null,'status',{},401);
+  assert.ok(blocked.header['Set-Cookie'].some(x=>x.startsWith('ph=;')));
+  const other = (await send(third,'account-token-two','start')).body;
+  assert.notEqual(other.turn,guest.turn);
+  assert.equal(other.profile.name,'AnderePiloot');
+});

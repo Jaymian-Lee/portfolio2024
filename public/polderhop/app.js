@@ -98,6 +98,10 @@ async function api(action, extra = {}) {
     body: JSON.stringify({ action, mode, ...extra }),
     signal: AbortSignal.timeout(9000),
   });
+  if (r.status === 401) {
+    location.reload();
+    throw Error('Je sessie is verlopen. Log opnieuw in.');
+  }
   if (!r.ok)
     throw Error(
       r.status === 429
@@ -509,7 +513,8 @@ function passport(page = 'player') {
     page === 'finish'
       ? 'Je staat erop!'
       : page === 'create'
-        ? 'Kies je spelersnaam'
+        ? 'Maak je account'
+        : page === 'login' ? 'Welkom terug'
         : page === 'remove'
           ? 'Profiel wissen?'
           : 'Vliegpas';
@@ -523,7 +528,7 @@ function passport(page = 'player') {
  </div>`;
   const link = (action, label) => btn(action, label, 'plain');
   let body = '';
-  if (page === 'remove') {
+  if (page === 'remove' && profile.provider === 'passkey') {
     body =
       '<p>Je spelersnaam en profiel worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
       btn('deleteProfile', 'Profiel wissen') +
@@ -531,17 +536,19 @@ function passport(page = 'player') {
   } else if (signed) {
     body =
       '<p>Je speelt met je eigen naam. Je dagscore staat automatisch in het klassement.</p>' +
+      (profile.provider === 'supabase' ? '<p>Je blijft op dit apparaat ingelogd.</p>' : '') +
       btn('done', 'Verder', 'primary') +
       btn('logout', 'Uitloggen') +
-      link('remove', 'Profiel wissen');
-  } else if (page === 'create') {
-    body =
-      `<form id="signup" novalidate>
-    <label for="nickname">Je openbare spelersnaam</label>
-    <input id="nickname" autocomplete="nickname" placeholder="Bijv. LeeMaaster" maxlength="18" autocapitalize="off" spellcheck="false">
-    <p>Bewaar je naam met een passkey. Bevestig met je vingerafdruk, gezicht of schermcode. Je naam verschijnt bij je dagscore.</p>
-    <button class="primary" type="submit">Passkey aanmaken</button>
-    </form>` + link('player', 'Terug');
+      (profile.provider === 'passkey' ? link('remove', 'Profiel wissen') : '');
+  } else if (page === 'create' || page === 'login') {
+    const register = page === 'create';
+    body = `<form id="signup">
+      ${register ? '<label for="nickname">Gebruikersnaam</label><input id="nickname" name="username" autocomplete="nickname" minlength="2" maxlength="18" placeholder="Jouw pilotennaam" required>' : ''}
+      <label for="account-email">E-mailadres</label><input id="account-email" name="email" type="email" autocomplete="username" maxlength="254" placeholder="jij@voorbeeld.nl" required>
+      <label for="account-password">Wachtwoord</label><input id="account-password" name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="72" placeholder="${register ? 'Minimaal 10 tekens' : 'Je wachtwoord'}" required>
+      <p>${register ? 'Geen bevestigingsmail. Bewaar je wachtwoord goed.' : 'Je blijft op dit apparaat ingelogd.'}</p>
+      <button class="primary" type="submit">${register ? 'Registreren' : 'Inloggen'}</button>
+      </form>` + link(register ? 'login' : 'create', register ? 'Heb je al een account? Inloggen' : 'Nog geen account? Registreren') + link('player', 'Terug');
   } else {
     const intro =
       finished && samePlayer
@@ -553,14 +560,15 @@ function passport(page = 'player') {
       '<p>' +
       intro +
       '</p>' +
-      btn('create', 'Spelersnaam kiezen', 'primary') +
-      btn('login', 'Inloggen met passkey') +
+      btn('create', 'Registreren', 'primary') +
+      btn('login', 'Inloggen') +
+      '<details class="legacy-passkey"><summary>Al eerder een passkey gemaakt?</summary>' + link('legacyLogin', 'Inloggen met bestaande passkey') + '</details>' +
       link('done', 'Gast blijven');
   }
   dialog(
     headline,
     '<div class="passport">' +
-      (page === 'create' ? '' : ticket) +
+      (['create','login'].includes(page) ? '' : ticket) +
       body +
       '<p class="alert" role="status" id="accountStatus"></p></div>',
   );
@@ -568,19 +576,23 @@ function passport(page = 'player') {
   if (form) {
     form.onsubmit = (e) => {
       e.preventDefault();
-      const name = $('#nickname').value.trim();
-      if (name.length < 2) {
-        $('#accountStatus').textContent = 'Kies een naam van 2 tot 18 tekens.';
-        $('#nickname').focus();
-        return;
-      }
-      account('create', name);
+      account(page === 'create' ? 'register' : 'passwordLogin', Object.fromEntries(new FormData(form)));
     };
-    $('#nickname').focus();
+    (form.querySelector('input'))?.focus({ preventScroll: true });
   } else $('.passport button')?.focus({ preventScroll: true });
 }
 let authenticating = false;
-async function account(action, name) {
+async function passwordAccount(action, fields = {}) {
+  const r = await fetch('/api/polderhop/account', {
+    method: 'POST', credentials: 'same-origin',
+    headers: {'Content-Type':'application/json','X-Polderhop':'1'},
+    body: JSON.stringify({ action, ...fields }), signal: AbortSignal.timeout(9000),
+  });
+  const result = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(result.error || 'Geen verbinding. Probeer het opnieuw.');
+  return result;
+}
+async function account(action, fields) {
   if (authenticating || busy) return;
   authenticating = true;
   const status = $('#accountStatus');
@@ -588,14 +600,21 @@ async function account(action, name) {
   const inResults = world.classList.contains('final');
   for (const b of buttons) b.disabled = true;
   status.textContent =
-    action === 'login' || action === 'create' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
+    action === 'legacyLogin' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
   try {
-    if (action === 'login' || action === 'create') await usePasskey(api, name);
-    else {
+    if (action === 'legacyLogin') await usePasskey(api);
+    else if (action === 'register' || action === 'passwordLogin') {
+      await passwordAccount(action === 'register' ? 'register' : 'login', fields);
+    } else if (action === 'logout' && daily?.profile?.provider === 'supabase') {
+      await passwordAccount('logout');
+      location.reload();
+      return;
+    } else {
       const r = await api(action);
       if (r.error) throw Error(r.error);
     }
     modal.close();
+    mode = 'daily';
     await send(inResults ? 'refresh' : 'status');
     toast(
       action === 'logout'
@@ -610,7 +629,7 @@ async function account(action, name) {
         ? 'Passkey geannuleerd. Je score blijft bewaard.'
         : e.name === 'Error'
           ? e.message
-          : 'Passkey niet beschikbaar. Probeer het in een andere browser.';
+          : 'Geen verbinding. Probeer het opnieuw.';
   } finally {
     authenticating = false;
     for (const b of buttons) b.disabled = false;
@@ -736,7 +755,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je spel, tellingen en score bewaren we acht dagen. Je login verloopt na 30 dagen. Je profiel en de openbare gegevens van je passkey blijven bewaard tot je je profiel wist. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je spel, tellingen en score bewaren we acht dagen. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
@@ -829,13 +848,14 @@ document.addEventListener('click', (e) => {
       break;
     case 'player':
     case 'create':
+    case 'login':
     case 'remove':
       passport(button.dataset.action);
       break;
     case 'done':
       modal.close();
       break;
-    case 'login':
+    case 'legacyLogin':
     case 'logout':
     case 'deleteProfile':
       account(button.dataset.action);

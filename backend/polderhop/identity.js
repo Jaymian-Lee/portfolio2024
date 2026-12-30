@@ -1,5 +1,6 @@
 'use strict';
 const { createHash } = require('node:crypto');
+const passwordAuth = require('./account');
 const { nonce, nickname } = require('./game');
 const { kvCommand, polderhopProfile } = require('../kv');
 
@@ -103,6 +104,17 @@ async function identity(req, res) {
     setCookie(res, 'ph', id, 31536000);
   }
   const device = hash(id);
+  if (passwordAuth.enabled() && passwordAuth.hasSession(req)) {
+    const session = await passwordAuth.resolveSession(req, res);
+    if (!session) throw Object.assign(Error('session expired'), { status: 401 });
+    const account = passwordAuth.playerId(session.user.id);
+    // The verified Supabase identity supplies only the public display name.
+    const raw = await kvCommand(['GET', profileKey(account)]);
+    if (!raw || JSON.parse(raw).name !== session.user.username) {
+      await kvCommand(['SET', profileKey(account), JSON.stringify({name: session.user.username, provider:'supabase'})]);
+    }
+    return { device, account, name: session.user.username, provider: 'supabase' };
+  }
   const token = cookie(req, 'ph_session');
   if (!token) return { device };
   const session = 'polderhop:session:' + hash(device + token);
@@ -110,7 +122,7 @@ async function identity(req, res) {
   if (!account) return { device };
   const raw = await kvCommand(['GET', profileKey(account)]);
   if (!raw) return { device };
-  return { device, session, account, raw, name: JSON.parse(raw).name };
+  return { device, session, account, raw, name: JSON.parse(raw).name, provider: 'passkey' };
 }
 function relyingParty(req) {
   const origin = req.headers.origin;
@@ -126,6 +138,7 @@ async function accountAction(req, res, user, body) {
   const rp = relyingParty(req);
   if (!rp) return { error: 'Open Polderhop op de officiële site om in te loggen.' };
   const { device, session, account, raw } = user;
+  if (user.provider === 'supabase') return { error: 'Gebruik je accountinstellingen.' };
   if (body.action === 'logout' || body.action === 'deleteProfile') {
     if (body.action === 'deleteProfile' && account) {
       if (!(await polderhopProfile(account, nameKey(user.name), raw, null))) return failed;

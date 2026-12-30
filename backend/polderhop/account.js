@@ -1,0 +1,179 @@
+'use strict';
+
+const { createHash } = require('node:crypto');
+const YEAR = 365 * 86400;
+const ACCESS = 'ph_access', REFRESH = 'ph_refresh';
+const tokenPattern = /^[A-Za-z0-9._~+\/-]{8,4096}$/;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const usernamePattern = /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,16}[\p{L}\p{N}]$/u;
+const digest = value => createHash('sha256').update(value).digest('hex');
+const enabled = () => Boolean(process.env.POLDERHOP_AUTH_URL);
+
+function cookies(req) {
+  const values = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const [key, ...rest] = part.trim().split('=');
+    const value = rest.join('=');
+    if ((key === ACCESS || key === REFRESH) && tokenPattern.test(value)) values[key] = value;
+  }
+  return values;
+}
+function hasSession(req) {
+  const c = cookies(req);
+  return Boolean(c[REFRESH] || c[ACCESS]);
+}
+function appendCookie(res, name, value, age) {
+  const old = res.getHeader('Set-Cookie');
+  const cookie = name + '=' + value + '; Path=/api/polderhop; HttpOnly; SameSite=Strict; Max-Age=' + age +
+    (process.env.NODE_ENV === 'production' ? '; Secure' : '');
+  res.setHeader('Set-Cookie', [...(old ? [].concat(old) : []), cookie]);
+}
+function clearSession(res) {
+  appendCookie(res, ACCESS, '', 0);
+  appendCookie(res, REFRESH, '', 0);
+  appendCookie(res, 'ph', '', 0);
+  appendCookie(res, 'ph_session', '', 0);
+}
+function setSession(res, data) {
+  if (!tokenPattern.test(data?.access_token || '') || !tokenPattern.test(data?.refresh_token || '')) throw Error('session');
+  appendCookie(res, ACCESS, data.access_token, Math.min(3600, Math.max(1, Number(data.expires_in) || 3600)));
+  appendCookie(res, REFRESH, data.refresh_token, YEAR);
+}
+function profile(u) {
+  if (!uuidPattern.test(u?.id || '') || typeof u?.email !== 'string') return null;
+  const name = u.user_metadata?.username;
+  return { id: u.id, username: typeof name === 'string' && usernamePattern.test(name) ? name : 'Piloot', email: u.email };
+}
+function publicProfile(u) {
+  return u ? { username: u.username, email: u.email } : null;
+}
+async function auth(path, body, access, method = body === undefined ? 'GET' : 'POST') {
+  const url = process.env.POLDERHOP_AUTH_URL;
+  if (!url) throw Error('not configured');
+  const r = await fetch(url.replace(/\/$/, '') + path, {
+    method,
+    headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(access ? { Authorization: 'Bearer ' + access } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(4500), redirect: 'error',
+  });
+  const result = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data: result };
+}
+// Coalesce concurrent refreshes within this process; GoTrue preserves its own token reuse window.
+const refreshes = new Map();
+async function refresh(token) {
+  const key = digest(token);
+  if (!refreshes.has(key)) {
+    const promise = auth('/token?grant_type=refresh_token', { refresh_token: token });
+    refreshes.set(key, promise);
+    promise.finally(() => refreshes.delete(key)).catch(() => {});
+  }
+  return refreshes.get(key);
+}
+async function resolveSession(req, res) {
+  const c = cookies(req);
+  if (!hasSession(req)) return null;
+  if (c[ACCESS]) {
+    const result = await auth('/user', undefined, c[ACCESS]);
+    if (result.ok) {
+      const u = profile(result.data);
+      if (!u) throw Error('identity');
+      return { user: u, access: c[ACCESS] };
+    }
+    if (![401, 403].includes(result.status)) throw Error('auth unavailable');
+  }
+  if (c[REFRESH]) {
+    const result = await refresh(c[REFRESH]);
+    if (result.ok) {
+      const u = profile(result.data.user);
+      if (!u) throw Error('identity');
+      setSession(res, result.data);
+      return { user: u, access: result.data.access_token };
+    }
+    if (![400, 401, 403].includes(result.status)) throw Error('auth unavailable');
+  }
+  clearSession(res);
+  return null;
+}
+function sameOrigin(req) {
+  const type = String(req.headers['content-type'] || '');
+  const origin = req.headers.origin;
+  const site = req.headers['sec-fetch-site'];
+  return req.method === 'POST' && req.headers['x-polderhop'] === '1' &&
+    type.split(';')[0].trim().toLowerCase() === 'application/json' &&
+    !['cross-site', 'same-site'].includes(site) &&
+    (!origin || origin === 'https://' + req.headers.host ||
+      (process.env.NODE_ENV !== 'production' && origin === 'http://' + req.headers.host));
+}
+const hits = new Map();
+const windowMs = 10 * 60 * 1000;
+function limit(key, maximum) {
+  const now = Date.now();
+  if (hits.size > 20000) for (const [k,v] of hits) if (v.until <= now) hits.delete(k);
+  if (hits.size > 22000 && !hits.has(key)) return false;
+  let row = hits.get(key);
+  if (!row || row.until <= now) row = { count: 0, until: now + windowMs };
+  row.count++;
+  hits.set(key, row);
+  return row.count <= maximum;
+}
+async function account(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (!sameOrigin(req)) return res.status(403).json({ error: 'origin' });
+  if (!enabled()) return res.status(503).json({ error: 'Accounts zijn tijdelijk niet beschikbaar.' });
+  let body;
+  try { body = req.body; } catch { return res.status(400).json({ error: 'Ongeldige invoer.' }); }
+  if (!body || JSON.stringify(body).length > 1600 || !['status','register','login','logout'].includes(body.action))
+    return res.status(400).json({ error: 'Ongeldige invoer.' });
+  try {
+    if (body.action === 'status') {
+      const existing = await resolveSession(req, res);
+      if (!existing && !hasSession(req)) {
+        const health = await auth('/health');
+        if (!health.ok) throw Error('auth unavailable');
+      }
+      return res.status(200).json({ user: publicProfile(existing?.user) });
+    }
+    if (body.action === 'logout') {
+      const existing = await resolveSession(req, res);
+      if (existing) {
+        const r = await auth('/logout?scope=local', {}, existing.access);
+        if (!r.ok && r.status !== 401) throw Error('logout');
+      }
+      clearSession(res);
+      return res.status(200).json({ user: null });
+    }
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const username = typeof body.username === 'string' ? body.username.trim().normalize('NFC') : '';
+    const registering = body.action === 'register';
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || Buffer.byteLength(password, 'utf8') > 72 ||
+        password.length < (registering ? 10 : 1) || (registering && !usernamePattern.test(username)))
+      return res.status(400).json({ error: registering ? 'Kies een gebruikersnaam van 2–18 tekens, een geldig e-mailadres en een wachtwoord van minimaal 10 tekens.' : 'Vul je e-mailadres en wachtwoord in.' });
+    const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
+    if (!limit('ip:' + digest(String(ip)), 35) || !limit('email:' + digest(email), 12))
+      return res.status(429).json({ error: 'Even rustig aan. Probeer het over tien minuten.' });
+    const result = registering
+      ? await auth('/signup', { email, password, data: { username } })
+      : await auth('/token?grant_type=password', { email, password });
+    if (!result.ok || !result.data?.access_token || !result.data?.refresh_token) {
+      return res.status(result.status >= 500 ? 503 : result.status === 429 ? 429 : 400).json({
+        error: result.status === 429 ? 'Even rustig aan. Probeer het later opnieuw.' : registering
+          ? 'Registreren lukt niet. Probeer in te loggen of gebruik een ander e-mailadres.'
+          : 'E-mailadres of wachtwoord klopt niet.',
+      });
+    }
+    const u = profile(result.data.user);
+    if (!u) throw Error('identity');
+    setSession(res, result.data);
+    appendCookie(res, 'ph_session', '', 0);
+    return res.status(200).json({ user: publicProfile(u) });
+  } catch {
+    return res.status(503).json({ error: 'Accounts zijn tijdelijk niet beschikbaar. Probeer het opnieuw.' });
+  }
+}
+module.exports = account;
+module.exports.resolveSession = resolveSession;
+module.exports.hasSession = hasSession;
+module.exports.playerId = id => digest('polderhop-account:' + id);
+module.exports.enabled = enabled;

@@ -24,3 +24,8 @@ Run `node scripts/compile-polderhop.mjs polderhop/lib/flight.js` with the privat
 ## Verification
 
 Run `node --test tests/polderhop.test.cjs`. For a browser test use `CI=true npm run build` then `KV_BACKEND=redis REDIS_URL=redis://127.0.0.1:6379 node deployment/server.cjs` with an isolated development Redis. Never submit synthetic scores to production.
+
+
+## Accounts
+
+Polderhop has its own self-hosted Supabase Auth project. Set `POLDERHOP_AUTH_URL` to the private GoTrue endpoint from the Portfolio service. Email/password signup is enabled with auto-confirmation; there is no verification/recovery email flow. Login uses email and password; username is the public nickname (not a unique login identifier). Passwords are never stored in the browser or portfolio logs. Access/refresh credentials are secure HttpOnly SameSite=Strict cookies scoped to the Polderhop API, refreshed through Supabase; only a verified Supabase UUID determines the Redis player ID. The existing guest rankings, passkey logins and account-day binding remain intact. When a new account is created, the current guest flight may be claimed once. Account-linked flights use the existing eight-day game retention. Auth is never exposed directly to the internet, and no service-role key is needed by the website.

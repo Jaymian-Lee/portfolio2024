@@ -1767,3 +1767,11 @@ dialog:has(.passport) {
     padding-block: 2px;
   }
 }
+
+/* Reuse the pixel passport, with accessible password and email inputs. */
+#signup { display: grid; gap: 8px; }
+#signup label { color: var(--cream); margin-top: 6px; }
+#signup input { width: 100%; }
+.legacy-passkey { font-size: 13px; color: var(--muted); }
+.legacy-passkey summary { color: var(--muted); cursor: pointer; }
+.legacy-passkey button { width: 100%; font-size: 17px; margin-top: 8px; }
