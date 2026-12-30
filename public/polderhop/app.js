@@ -608,7 +608,9 @@ function passport(page = 'player') {
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
       '<details class="legacy-passkey"><summary>Al eerder een passkey gemaakt?</summary>' +
-      link('legacyLogin', 'Inloggen met bestaande passkey') +
+      (location.hostname === 'polderhop.jaymian-lee.nl'
+        ? '<a href="https://www.jaymian-lee.nl/polderhop/">Inloggen met je bestaande passkey op de oude website</a>'
+        : link('legacyLogin', 'Inloggen met bestaande passkey')) +
       '</details>' +
       link('done', 'Gast blijven');
   }
@@ -867,8 +869,7 @@ async function share() {
     '\n' +
     tiles +
     '\nVlieg jij hoger? ' +
-    location.origin +
-    '/polderhop/';
+    'https://polderhop.jaymian-lee.nl/';
   try {
     if (navigator.share) await navigator.share({ text });
     else {
@@ -959,3 +960,4 @@ setInterval(() => {
   )
     send('status');
 }, 60000);
+

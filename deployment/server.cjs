@@ -118,6 +118,34 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
         res.setHeader('Location', `https://www.jaymian-lee.nl${pathname.startsWith('/') ? pathname : '/'}${querySuffix}`);
         return res.end();
       }
+      if (host === 'polderhop.jaymian-lee.nl') {
+        // Keep the game and its API on this origin, without serving unrelated portfolio APIs.
+        if (pathname === '/' && ['GET', 'HEAD'].includes(req.method)) {
+          const entry = await getFile(root, 'polderhop/index.html');
+          return sendFile(req, res, entry || missing, entry ? 200 : 404);
+        }
+        if (['/polderhop', '/polderhop/'].includes(pathname) && ['GET', 'HEAD'].includes(req.method)) {
+          res.statusCode = 308;
+          res.setHeader('Location', '/' + querySuffix);
+          return res.end();
+        }
+        if (['/lab', '/lab/', '/nl/lab', '/nl/lab/'].includes(pathname) && ['GET', 'HEAD'].includes(req.method)) {
+          res.statusCode = 307;
+          res.setHeader('Location', 'https://www.jaymian-lee.nl' + pathname + querySuffix);
+          return res.end();
+        }
+        if (!pathname.startsWith('/polderhop/') && !['/api/polderhop', '/api/polderhop/account'].includes(pathname)) {
+          if (pathname === '/robots.txt' && ['GET', 'HEAD'].includes(req.method)) {
+            const body = 'User-agent: *\nAllow: /\nDisallow: /api/\n';
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            return res.end(req.method === 'HEAD' ? undefined : body);
+          }
+          res.statusCode = 404;
+          if (pathname.startsWith('/api')) return json(res, {error:'API route not found'});
+          res.setHeader('X-Robots-Tag', 'noindex');
+          return sendFile(req, res, missing, 404);
+        }
+      }
       const legacy = /^\/(nl\/)?daily-word$/i.exec(pathname);
       if (legacy) {
         res.statusCode = 308;
@@ -172,3 +200,4 @@ if (require.main === module) {
   createServer().then(server => server.listen(Number(process.env.PORT || 3000), '0.0.0.0'))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }
+
