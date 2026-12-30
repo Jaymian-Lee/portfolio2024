@@ -10,7 +10,7 @@ function isKvConfigured(){try{backend();return true;}catch{return false;}}
 function prepare(input){
  if(!Array.isArray(input)||input.length<2)throw Error('KV_INVALID_COMMAND');
  const args=input.map(String);args[0]=args[0].toUpperCase();
- if(/^polderhop:/.test(args[1]) && ['GET','SET','ZRANGE','ZCOUNT','ZCARD','HGETALL'].includes(args[0]))return args;
+ if(/^polderhop:/.test(args[1]) && ['GET','SET','GETDEL','DEL','ZSCORE','ZRANGE','ZCOUNT','ZCARD','HGETALL'].includes(args[0]))return args;
  if(!allowed.has(args[0])||!(/^(wordlee|stream):/.test(args[1])))throw Error('KV_INVALID_COMMAND');
  return args;
 }
@@ -65,31 +65,41 @@ async function kvPipeline(commands){
 }
 async function closeKv(){const prior=pending;pending=undefined;if(prior)try{const c=await prior;if(c.isOpen)c.destroy();}catch{}}
 module.exports={isKvConfigured,kvCommand,kvPipeline,closeKv};
-// Compare-and-set, a single anonymous finish and optional public listing.
-// No user-supplied scripts, commands or key names.
+// The all-scores set is also the leaderboard. A name is never part of its key.
 const gameCommit = `
 if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end
-if ARGV[3] ~= '' then
- redis.call('ZADD',KEYS[2],ARGV[3],ARGV[4])
+if ARGV[3] ~= '' and redis.call('ZADD',KEYS[2],'NX',ARGV[4],ARGV[3]) == 1 then
+ redis.call('HINCRBY',KEYS[3],'score:'..ARGV[4],1)
+ for i=5,#ARGV do redis.call('HINCRBY',KEYS[3],ARGV[i],1) end
  redis.call('EXPIRE',KEYS[2],691200)
-end
-if ARGV[5] ~= '' then
- if redis.call('ZADD',KEYS[3],'NX',ARGV[6],ARGV[5]) == 1 then
-  redis.call('HINCRBY',KEYS[4],'score:'..ARGV[6],1)
-  for i=7,#ARGV do redis.call('HINCRBY',KEYS[4],ARGV[i],1) end
-  redis.call('EXPIRE',KEYS[3],691200)
-  redis.call('EXPIRE',KEYS[4],691200)
- end
+ redis.call('EXPIRE',KEYS[3],691200)
 end
 redis.call('SET',KEYS[1],ARGV[2],'EX',691200)
 return 1`;
-async function polderhopCommit(key, board, previous, next, score, member, finish) {
+async function polderhopCommit(key, previous, next, finish) {
  const prefix=key.split(':').slice(0,3).join(':')+':';
- if(!/^polderhop:flight:\d{4}-\d{2}-\d{2}:(daily|practice):[a-f0-9]{64}$/.test(key) ||
-    board!==prefix+'board')throw Error('KV_INVALID_COMMAND');
+ if(!/^polderhop:flight:\d{4}-\d{2}-\d{2}:(daily|practice):[a-f0-9]{64}$/.test(key))throw Error('KV_INVALID_COMMAND');
  const fields=finish?finish.choices.map((id,i)=>i+'-'+id):[];
- const args=['EVAL',gameCommit,'4',key,board,prefix+'all',prefix+'counts',previous||'',next,String(score??''),member||'',finish?.player||'',String(finish?.score??''),...fields];
+ const args=['EVAL',gameCommit,'3',key,prefix+'all',prefix+'counts',previous||'',next,finish?.player||'',String(finish?.score??''),...fields];
  if(backend()==='upstash')return (await rest([args],true))[0];
  return (await client()).sendCommand(args);
 }
 module.exports.polderhopCommit=polderhopCommit;
+
+// Reserve the display name and update the passkey counter in the same transaction.
+const profileCommit = `
+if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end
+if ARGV[2] == '' then
+ redis.call('DEL',KEYS[1],KEYS[2])
+else
+ if ARGV[1] == '' and redis.call('EXISTS',KEYS[2]) == 1 then return 0 end
+ redis.call('SET',KEYS[1],ARGV[2])
+ redis.call('SET',KEYS[2],KEYS[1])
+end
+return 1`;
+module.exports.polderhopProfile = async (id,name,previous,next)=>{
+ if(![id,name].every(v=>/^[a-f0-9]{64}$/.test(v)))throw Error('KV_INVALID_COMMAND');
+ const args=['EVAL',profileCommit,'2','polderhop:profile:'+id,'polderhop:name:'+name,previous||'',next||''];
+ if(backend()==='upstash')return (await rest([args],true))[0];
+ return (await client()).sendCommand(args);
+};

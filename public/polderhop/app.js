@@ -1,3 +1,4 @@
+import { usePasskey } from './profile.js';
 import { panorama } from './sky.js';
 import { pilotAnimator } from './pilot.js';
 const $ = (s) => document.querySelector(s);
@@ -197,6 +198,7 @@ function home() {
       <div class="tag">7 vragen ${badge('tulip')} 30 seconden per vraag</div>
       ${btn('daily', label, 'primary')}
       ${btn('practice', 'Vrij oefenen', 'practice')}
+    ${playerButton(daily?.profile)}
     </div></div>`;
 }
 const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][tier(points)];
@@ -473,27 +475,164 @@ function arrive(s) {
   };
   skip.focus({ preventScroll: true });
 }
+function playerButton(profile) {
+  if (!profile) return '';
+  const name = profile.name;
+  return (
+    '<button class="player" data-action="player"><img src="frog.svg" alt=""><span>' +
+    escapeText(name) +
+    '</span><strong>' +
+    (profile.signedIn ? 'Profiel' : 'Inloggen') +
+    '</strong></button>'
+  );
+}
+
+let offered;
+function offerProfile(s) {
+  if (mode !== 'daily' || s.profile?.signedIn || !s.posted?.guest || offered === s.day || modal.open) return;
+  offered = s.day;
+  try {
+    if (localStorage.phOffered === s.day) return;
+    localStorage.phOffered = s.day;
+  } catch {}
+  passport('finish');
+}
+
+function passport(page = 'player') {
+  const s = daily,
+    profile = s?.profile;
+  if (!profile) return;
+  boardVersion++;
+  const finished = s.phase === 'finish' && s.posted;
+  const signed = profile.signedIn;
+  const headline =
+    page === 'finish'
+      ? 'Je staat erop!'
+      : page === 'create'
+        ? 'Kies je spelersnaam'
+        : page === 'remove'
+          ? 'Profiel wissen?'
+          : 'Vliegpas';
+  const samePlayer = finished && s.posted.name === profile.name;
+  const ticket = `<div class="ticket">
+ <img src="balloon.webp" alt="">
+ <div><small>${signed ? 'Piloot' : 'Gast'} · ${dateLabel(s.day)}</small>
+ <strong>${escapeText(profile.name)}</strong>
+ <span>${samePlayer ? '#' + s.posted.place + ' in het dagklassement' : 'Polderhop · Nederland'}</span></div>
+ ${samePlayer ? '<b>' + s.score + '<small>pt</small></b>' : badge('tulip')}
+ </div>`;
+  const link = (action, label) => btn(action, label, 'plain');
+  let body = '';
+  if (page === 'remove') {
+    body =
+      '<p>Je spelersnaam en profiel worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
+      btn('deleteProfile', 'Profiel wissen') +
+      btn('player', 'Annuleren', 'primary');
+  } else if (signed) {
+    body =
+      '<p>Je speelt met je eigen naam. Je dagscore staat automatisch in het klassement.</p>' +
+      btn('done', 'Verder', 'primary') +
+      btn('logout', 'Uitloggen') +
+      link('remove', 'Profiel wissen');
+  } else if (page === 'create') {
+    body =
+      `<form id="signup" novalidate>
+    <label for="nickname">Je openbare spelersnaam</label>
+    <input id="nickname" autocomplete="nickname" placeholder="Bijv. LeeMaaster" maxlength="18" autocapitalize="off" spellcheck="false">
+    <p>Bewaar je naam met een passkey. Bevestig met je vingerafdruk, gezicht of schermcode. Je naam verschijnt bij je dagscore.</p>
+    <button class="primary" type="submit">Passkey aanmaken</button>
+    </form>` + link('player', 'Terug');
+  } else {
+    const intro =
+      finished && samePlayer
+        ? 'Je score staat al in het klassement. Wil je er je eigen naam bij zetten?'
+        : finished
+          ? 'Je bent uitgelogd. De gespeelde dagvlucht blijft in het klassement staan.'
+          : 'Je komt na je dagvlucht automatisch in het klassement. Je gastnaam wisselt elke dag. Wil je een vaste naam?';
+    body =
+      '<p>' +
+      intro +
+      '</p>' +
+      btn('create', 'Spelersnaam kiezen', 'primary') +
+      btn('login', 'Inloggen met passkey') +
+      link('done', 'Gast blijven');
+  }
+  dialog(
+    headline,
+    '<div class="passport">' +
+      (page === 'create' ? '' : ticket) +
+      body +
+      '<p class="alert" role="status" id="accountStatus"></p></div>',
+  );
+  const form = $('#signup');
+  if (form) {
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const name = $('#nickname').value.trim();
+      if (name.length < 2) {
+        $('#accountStatus').textContent = 'Kies een naam van 2 tot 18 tekens.';
+        $('#nickname').focus();
+        return;
+      }
+      account('create', name);
+    };
+    $('#nickname').focus();
+  } else $('.passport button')?.focus({ preventScroll: true });
+}
+let authenticating = false;
+async function account(action, name) {
+  if (authenticating || busy) return;
+  authenticating = true;
+  const status = $('#accountStatus');
+  const buttons = modal.querySelectorAll('button,input');
+  const inResults = world.classList.contains('final');
+  for (const b of buttons) b.disabled = true;
+  status.textContent =
+    action === 'login' || action === 'create' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
+  try {
+    if (action === 'login' || action === 'create') await usePasskey(api, name);
+    else {
+      const r = await api(action);
+      if (r.error) throw Error(r.error);
+    }
+    modal.close();
+    await send(inResults ? 'refresh' : 'status');
+    toast(
+      action === 'logout'
+        ? 'Uitgelogd.'
+        : action === 'deleteProfile'
+          ? 'Profiel verwijderd.'
+          : 'Welkom, ' + daily.profile.name + '!',
+    );
+  } catch (e) {
+    status.textContent =
+      e.name === 'NotAllowedError' || e.name === 'AbortError'
+        ? 'Passkey geannuleerd. Je score blijft bewaard.'
+        : e.name === 'Error'
+          ? e.message
+          : 'Passkey niet beschikbaar. Probeer het in een andere browser.';
+  } finally {
+    authenticating = false;
+    for (const b of buttons) b.disabled = false;
+  }
+}
+
 function finish(s) {
   const { total, best, percent, place, top = [] } = s.report,
     d = mode === 'daily';
   const comparison =
     percent === null ? 'Je bent de eerste vandaag.' : 'Hoger dan ' + percent + '% van de andere spelers';
-  const publish = !d
-    ? ''
-    : s.posted
-      ? btn('board', escapeText(s.posted.name) + ' · #' + s.posted.place, 'posted')
-      : '<form class="publish"><input name="name" aria-label="Je spelersnaam" placeholder="Je spelersnaam" maxlength="18" minlength="2" required autocomplete="nickname"><button class="primary">Plaats score</button></form><small>Je naam wordt zichtbaar in het dagklassement.</small>';
   main.innerHTML = `<div class="summary">
     <section class="panel finalCard">
       <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
-      <div class="total">${s.score}<small>/ ${ceiling()} pt</small><span>${badge('balloon')}${alt(s)}</span></div>
+      <div class="total">${s.score}<small>pt</small><span>${badge('balloon')}${alt(s)}</span></div>
       <div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
       <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
       <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
       ${btn('home', 'Startscherm', 'plain')}
     </section>
     <aside class="panel">
-      ${publish}
+      ${d ? playerButton(s.profile) : ''}
       <h3 class="logTitle">${badge('cup')}${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
       <h2>${d ? `#${place} van ${number(total)}` : `${s.history.filter((x) => x.points).length} van 7 goed`}</h2>
       <p class="comparison">${d ? comparison : 'Oefenen telt niet mee voor het klassement.'}</p>
@@ -508,16 +647,7 @@ function finish(s) {
       .then((b) => (target.innerHTML = rankings(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.'))
       .catch(() => (target.textContent = 'Laden mislukt.'));
   }
-  const form = $('.publish');
-  if (form) {
-    try {
-      form.elements.name.value = localStorage.phName || '';
-    } catch {}
-    form.onsubmit = (e) => {
-      e.preventDefault();
-      send('publish', { name: form.elements.name.value });
-    };
-  }
+  offerProfile(s);
   if (s.feedback?.error) toast(s.feedback.error);
 }
 async function send(action, extra = {}) {
@@ -542,7 +672,8 @@ async function send(action, extra = {}) {
       return;
     }
     clearInterval(timer);
-    const moved = s.history.length > (prev?.history?.length || 0) && action !== 'start';
+    const moved =
+      action !== 'refresh' && s.history.length > (prev?.history?.length || 0) && action !== 'start';
     const gain = moved ? s.history.at(-1)?.points : 0;
     world.className = s.phase === 'finish' && !moved ? 'final' : 'flying';
     fly(s, gain);
@@ -555,14 +686,8 @@ async function send(action, extra = {}) {
     if (s.phase === 'result' || (s.phase === 'finish' && moved)) result(s);
     else if (s.phase === 'finish') {
       finish(s);
-      if (action === 'publish' && s.posted) {
-        try {
-          localStorage.phName = s.posted.name;
-        } catch {}
-        board();
-      }
     }
-    if (action !== 'publish' && action !== 'refresh') window.scrollTo(0, 0);
+    if (action !== 'refresh') window.scrollTo(0, 0);
   } catch (err) {
     if (extra.expired) deadline = performance.now() + 3000;
     toast(err.name === 'Error' ? err.message : 'Verbinding kwijt. Probeer het opnieuw.');
@@ -575,9 +700,12 @@ function dialog(title, content) {
     '<h2 id="modal-title">' + badge(title === 'Klassement' ? 'cup' : 'balloon') + title + '</h2>' + content;
   if (!modal.open) modal.showModal();
 }
+modal.oncancel = (e) => {
+  if (authenticating) e.preventDefault();
+};
 $('#close').onclick = () => modal.close();
 modal.onclick = (e) => {
-  if (e.target === modal) modal.close();
+  if (e.target === modal && !authenticating) modal.close();
 };
 const lab = $('#lab');
 if (document.referrer) {
@@ -608,7 +736,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Een cookie onthoudt je speler-ID. We bewaren je spel, tellingen en score acht dagen na de laatste wijziging. Alleen als je zelf een naam kiest en je score plaatst, verschijnt die in het klassement. Geluid en je naam onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je spel, tellingen en score bewaren we acht dagen. Je login verloopt na 30 dagen. Je profiel en de openbare gegevens van je passkey blijven bewaard tot je je profiel wist. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
@@ -624,7 +752,7 @@ async function board(yesterday = false) {
   $('[data-action=' + (yesterday ? 'yesterday' : 'today') + ']').setAttribute('aria-pressed', 'true');
   try {
     const s = await api('board', { yesterday });
-    if (version !== boardVersion) return;
+    if (version !== boardVersion || !$('#rows')) return;
     $('#rows').innerHTML =
       '<div class="sub">' +
       dateLabel(s.day) +
@@ -635,7 +763,8 @@ async function board(yesterday = false) {
           ? 'Gisteren zijn er geen scores geplaatst.'
           : 'Nog geen scores. Pak jij de eerste plek?');
   } catch {
-    if (version === boardVersion) $('#rows').textContent = 'Laden mislukt. Probeer het opnieuw.';
+    if (version === boardVersion && $('#rows'))
+      $('#rows').textContent = 'Laden mislukt. Probeer het opnieuw.';
   }
 }
 $('#board').onclick = () => board();
@@ -647,7 +776,7 @@ async function share() {
     (mode === 'practice' ? 'Oefenvlucht' : dateLabel(state.day)) +
     ' · ' +
     state.score +
-    `/${ceiling()} pt · ` +
+    ' pt · ' +
     alt(state) +
     '\n' +
     tiles +
@@ -697,6 +826,19 @@ document.addEventListener('click', (e) => {
       break;
     case 'yesterday':
       board(true);
+      break;
+    case 'player':
+    case 'create':
+    case 'remove':
+      passport(button.dataset.action);
+      break;
+    case 'done':
+      modal.close();
+      break;
+    case 'login':
+    case 'logout':
+    case 'deleteProfile':
+      account(button.dataset.action);
       break;
     case 'share':
       share();

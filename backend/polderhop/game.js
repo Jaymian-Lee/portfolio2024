@@ -198,7 +198,6 @@ function advance(old, body, day, seed, mode, player, now) {
   const { action, turn } = body;
   let g = old,
     feedback,
-    publish = false,
     completed = false;
   if (action === 'start' && (!g || (practice && body.reset))) {
     g = {
@@ -247,14 +246,6 @@ function advance(old, body, day, seed, mode, player, now) {
     changed = true;
   }
   const done = h.length === g.ids.length;
-  if (action === 'publish' && done && !practice && !g.posted) {
-    const name = nickname(body.name);
-    if (name) {
-      g.posted = name;
-      publish = true;
-      changed = true;
-    } else feedback = { error: 'Gebruik 2–18 letters, cijfers, spaties, - of _.' };
-  }
   const phase = g.ends ? 'ask' : done ? 'finish' : 'result';
   const view = {
     day,
@@ -281,7 +272,7 @@ function advance(old, body, day, seed, mode, player, now) {
     }
     view.examples = [...examples.values()].sort((a, b) => b.points - a.points);
   }
-  return { view, changed, g, publish, completed };
+  return { view, changed, g, completed };
 }
 function report(g, counts = {}, total = 0, lower = 0, best = 0) {
   const scale = scaleFor(g);

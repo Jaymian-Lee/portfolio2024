@@ -530,7 +530,6 @@ h3 {
 .steps,
 .timing,
 .ask,
-.publish,
 .buttons,
 .line,
 .rating {
@@ -622,8 +621,7 @@ h3 {
   padding: 14px;
   text-align: center;
 }
-.ask,
-.publish {
+.ask {
   align-items: stretch;
 }
 .ask button {
@@ -786,8 +784,7 @@ h3 {
   color: #fff;
   font-weight: bold;
 }
-.result button,
-.posted {
+.result button {
   width: 100%;
 }
 .summary {
@@ -975,9 +972,6 @@ article p {
   color: var(--muted);
   border: 1px solid var(--line);
   box-shadow: none;
-}
-.publish input {
-  height: 44px;
 }
 h3 {
   margin: 23px 0 11px;
@@ -1227,8 +1221,7 @@ dialog summary {
   .total span {
     font-size: 23px;
   }
-  .buttons,
-  .publish {
+  .buttons {
     gap: 6px;
   }
   button {
@@ -1618,4 +1611,159 @@ dialog summary {
 }
 dialog a {
   color: var(--gold);
+}
+/* Vliegpas */
+button.player {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 9px;
+  gap: 9px;
+  border: 1px solid #536281;
+  background: #0e1a2e;
+  box-shadow: none;
+  text-transform: none;
+  font:
+    14px Consolas,
+    monospace;
+  letter-spacing: 0;
+}
+button.player:hover {
+  background: #213750;
+}
+.player img {
+  width: 24px;
+  image-rendering: pixelated;
+}
+.player span {
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player strong {
+  margin-left: auto;
+  color: var(--gold);
+  font:
+    18px Pixel,
+    monospace;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+dialog:has(.passport) {
+  max-width: min(94vw, 444px);
+}
+.passport {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+}
+.passport p {
+  margin: 4px 0 8px;
+}
+.passport .plain {
+  margin: 0;
+}
+.passport form {
+  display: grid;
+  gap: 10px;
+}
+.passport label {
+  color: var(--gold);
+}
+.passport button:disabled {
+  opacity: 0.62;
+  cursor: progress;
+}
+#accountStatus:empty {
+  display: none;
+}
+.ticket {
+  display: grid;
+  grid-template-columns: 58px 1fr auto;
+  align-items: center;
+  gap: 12px;
+  background: repeating-linear-gradient(0deg, #63342e09 0 1px, transparent 1px 3px), #ffe4a8;
+  border-block: 4px solid #ee9b51;
+  color: #19223a;
+  padding: 12px;
+  clip-path: var(--pixel);
+  position: relative;
+}
+.ticket img {
+  width: 100%;
+  image-rendering: pixelated;
+}
+.ticket small {
+  display: block;
+  text-transform: uppercase;
+  font:
+    16px Pixel,
+    monospace;
+  letter-spacing: 1px;
+  color: #794224;
+}
+.ticket strong {
+  display: block;
+  font:
+    26px/1.1 Pixel,
+    monospace;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+.ticket span {
+  font-size: 12px;
+}
+.ticket b,
+.ticket > .sprite {
+  border-left: 2px dashed #b87e4c;
+  padding-left: 12px;
+}
+.ticket b {
+  text-align: center;
+  font:
+    42px/1 Pixel,
+    monospace;
+  color: #1b2942;
+}
+.ticket > .sprite {
+  width: 44px;
+  height: 40px;
+}
+@media (max-width: 420px) {
+  dialog:has(.passport) {
+    padding: 15px;
+  }
+  .ticket {
+    grid-template-columns: 42px 1fr auto;
+    gap: 7px;
+    padding: 8px;
+  }
+  .ticket b {
+    font-size: 31px;
+    padding-left: 7px;
+  }
+  .ticket small {
+    font-size: 14px;
+  }
+  .ticket strong {
+    font-size: 22px;
+  }
+  .ticket span {
+    font-size: 11px;
+  }
+  .passport button {
+    font-size: 19px;
+    padding-inline: 8px;
+  }
+  button.player {
+    font-size: 12px;
+    gap: 6px;
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 570px) {
+  button.player {
+    min-height: 32px;
+    padding-block: 2px;
+  }
 }

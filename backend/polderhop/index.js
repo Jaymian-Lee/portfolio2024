@@ -1,8 +1,8 @@
 'use strict';
-const { createHash } = require('node:crypto');
+const { identity, accountAction, guestName, profileKey } = require('./identity');
 const { advance, nonce, dayKey, report, scaleFor } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
-const hash = (value) => createHash('sha256').update(value).digest('hex');
+const authActions = ['begin', 'verify', 'logout', 'deleteProfile'];
 const hits = new Map();
 let reset = 0,
   seed;
@@ -17,46 +17,74 @@ async function getSeed() {
   }
   return seed;
 }
-async function rank(board, score) {
-  const [ahead] = await kvPipeline([['ZCOUNT', board, '(' + score, '+inf']]);
-  return Number(ahead) + 1;
+// The immutable player ID is ranked exactly once. Resolve the display name
+// separately, including guest finishes recorded before automatic listing.
+async function namesFor(day, ids) {
+  if (!ids.length) return [];
+  const games = await kvPipeline(ids.map((id) => ['GET', 'polderhop:flight:' + day + ':daily:' + id]));
+  const records = games.map((raw) => raw && JSON.parse(raw));
+  const owners = [...new Set(records.map((g) => g?.owner).filter(Boolean))];
+  const profiles = owners.length ? await kvPipeline(owners.map((id) => ['GET', profileKey(id)])) : [];
+  const names = new Map(owners.map((id, i) => [id, profiles[i] && JSON.parse(profiles[i]).name]));
+  return records.map((g, i) => names.get(g?.owner) || g?.posted || guestName(ids[i], day));
 }
-async function leaderboard(day, board, player) {
-  const [raw, game] = await kvPipeline([
-    ['ZRANGE', board, '0', '19', 'REV', 'WITHSCORES'],
-    ['GET', 'polderhop:flight:' + day + ':daily:' + player],
+async function ranked(day, raw, player) {
+  const ids = raw.filter((_, i) => !(i % 2));
+  const names = await namesFor(day, ids);
+  let last, place;
+  return ids.map((id, i) => {
+    const score = Number(raw[2 * i + 1]);
+    if (last !== score) place = i + 1;
+    last = score;
+    return { name: names[i], score, place, me: id === player };
+  });
+}
+async function leaderboard(day, all, player) {
+  const [raw, mine] = await kvPipeline([
+    ['ZRANGE', all, '0', '19', 'REV', 'WITHSCORES'],
+    ['ZSCORE', all, player],
   ]);
-  const rows = [];
-  for (let i = 0; i < raw.length; i += 2) {
-    const [id, name] = raw[i].split('|');
-    const score = Number(raw[i + 1]),
-      last = rows.at(-1);
-    rows.push({
-      place: last?.score === score ? last.place : rows.length + 1,
-      score,
-      name,
-      me: id === player,
-    });
+  const rows = await ranked(day, raw, player);
+  if (mine != null && !rows.some((r) => r.me)) {
+    const [ahead] = await kvPipeline([['ZCOUNT', all, '(' + mine, '+inf']]);
+    const [name] = await namesFor(day, [player]);
+    rows.push({ place: Number(ahead) + 1, name, score: Number(mine), me: true });
   }
-  const g = game && JSON.parse(game);
-  if (g?.posted && !rows.some((r) => r.me))
-    rows.push({ place: await rank(board, g.score), name: g.posted, score: g.score, me: true });
   return { day, rows };
 }
-async function run(player, body, now) {
+// Bind only a started flight. Looking at the board on another device must
+// never reserve the account's daily attempt or replace an earlier score.
+async function dailyPlayer(prefix, user, action) {
+  if (!user.account) return user.device;
+  const link = prefix + 'account:' + user.account;
+  const [known, raw] = await kvPipeline([
+    ['GET', link],
+    ['GET', prefix + 'daily:' + user.device],
+  ]);
+  if (known) return known;
+  const owner = raw && JSON.parse(raw).owner;
+  const id = owner && owner !== user.account ? user.account : user.device;
+  if (action === 'board' || (!raw && action !== 'start')) return id;
+  const [, bound] = await kvPipeline([
+    ['SET', link, id, 'NX', 'EX', 691200],
+    ['GET', link],
+  ]);
+  return bound;
+}
+async function run(user, body, now) {
   let day = dayKey(now);
   if (body.action === 'board' && body.yesterday)
     day = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
-  const prefix = 'polderhop:flight:' + day + ':',
-    board = prefix + 'board';
-  if (body.action === 'board') return leaderboard(day, board, player);
+  const prefix = 'polderhop:flight:' + day + ':';
   const mode = body.mode === 'practice' ? 'practice' : 'daily';
+  const player =
+    mode === 'daily' || body.action === 'board' ? await dailyPlayer(prefix, user, body.action) : user.device;
+  if (body.action === 'board') return leaderboard(day, prefix + 'all', player);
   const key = prefix + mode + ':' + player;
   const salt = body.action === 'start' ? await getSeed() : '';
-  // A stale tab may read a turn but cannot score it twice.
   for (let i = 0; i < 3; i++) {
     const raw = await kvCommand(['GET', key]);
-    const { view, g, changed, publish, completed } = advance(
+    const { view, g, changed, completed } = advance(
       raw && JSON.parse(raw),
       body,
       day,
@@ -65,21 +93,35 @@ async function run(player, body, now) {
       player,
       now,
     );
+    const claim = mode === 'daily' && user.account && view.phase === 'finish' && !g.owner;
+    if (claim) {
+      g.owner = user.account;
+      delete g.posted;
+    }
     if (
-      changed &&
+      (changed || claim) &&
       !(await polderhopCommit(
         key,
-        board,
         raw,
         JSON.stringify(g),
-        publish ? g.score : null,
-        publish ? player + '|' + g.posted : null,
         completed ? { player, score: g.score, choices: g.history.map((r) => r.choice) } : null,
       ))
     )
       continue;
-    if (view.phase === 'finish') view.report = mode === 'daily' ? await stats(prefix, g) : report(g);
-    if (g?.posted) view.posted = { place: await rank(board, g.score), name: g.posted };
+    const signedIn = Boolean(user.account);
+    view.profile = { signedIn, name: user.name || guestName(user.device, day) };
+    if (view.phase === 'finish') {
+      if (mode === 'practice') view.report = report(g);
+      else {
+        view.report = await stats(prefix, g, day, player);
+        const mine = view.report.top.find((r) => r.me);
+        view.posted = {
+          name: mine?.name || (await namesFor(day, [player]))[0],
+          place: view.report.place,
+          guest: !g.owner && !g.posted,
+        };
+      }
+    }
     return view;
   }
   throw Error('Concurrent game update');
@@ -107,32 +149,24 @@ module.exports = async function polderhop(req, res) {
   }
   // Typing hints must not consume the request allowance for real answers.
   const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress;
-  const bucket = body?.action === 'complete' ? 'hint:' + ip : ip;
+  const auth = authActions.includes(body?.action);
+  const bucket = auth ? 'account:' + ip : body?.action === 'complete' ? 'hint:' + ip : ip;
   hits.set(bucket, (hits.get(bucket) || 0) + 1);
-  if (hits.get(bucket) > 240) return res.status(429).json({ error: 'rate' });
+  if (hits.get(bucket) > (auth ? 40 : 240)) return res.status(429).json({ error: 'rate' });
   if (
-    !['status', 'board', 'start', 'next', 'answer', 'complete', 'publish'].includes(body?.action) ||
-    JSON.stringify(body).length > 1024
+    !['status', 'board', 'start', 'next', 'answer', 'complete', ...authActions].includes(body?.action) ||
+    JSON.stringify(body).length > (body.action === 'verify' ? 32768 : 1024)
   )
     return res.status(400).json({ error: 'action' });
-  let id = req.headers.cookie?.match(/(?:^|; *)ph=([0-9a-f]{32})(?:;|$)/)?.[1];
-  if (!id) {
-    id = nonce();
-    res.setHeader(
-      'Set-Cookie',
-      'ph=' +
-        id +
-        '; HttpOnly; SameSite=Strict; Path=/api/polderhop; Max-Age=31536000' +
-        (process.env.NODE_ENV === 'production' ? '; Secure' : ''),
-    );
-  }
   try {
-    return res.status(200).json(await run(hash(id), body, now));
+    const user = await identity(req, res);
+    if (auth) return res.status(200).json(await accountAction(req, res, user, body));
+    return res.status(200).json(await run(user, body, now));
   } catch {
     return res.status(503).json({ error: 'Tijdelijk niet beschikbaar' });
   }
 };
-async function stats(prefix, g) {
+async function stats(prefix, g, day, player) {
   const all = prefix + 'all';
   const size = (scaleFor(g).at(-1) * g.ids.length) / 5 + 1;
   // New flights count scores atomically with answers. Earlier days only
@@ -140,7 +174,7 @@ async function stats(prefix, g) {
   const histogram = g.scoring === 2;
   const [raw, leaders, ...buckets] = await kvPipeline([
     ['HGETALL', prefix + 'counts'],
-    ['ZRANGE', prefix + 'board', '0', '9', 'REV', 'WITHSCORES'],
+    ['ZRANGE', all, '0', '9', 'REV', 'WITHSCORES'],
     ...Array.from({ length: histogram ? 0 : size }, (_, i) => ['ZCOUNT', all, String(i * 5), String(i * 5)]),
   ]);
   const counts = Array.isArray(raw)
@@ -154,16 +188,7 @@ async function stats(prefix, g) {
   const info = report(g, counts, total, lower, Math.max(0, distribution.findLastIndex(Boolean) * 5));
   info.distribution = distribution;
   info.place = total - lower - distribution[g.score / 5] + 1;
-  info.top = [];
-  for (let i = 0; i < leaders.length; i += 2) {
-    const score = Number(leaders[i + 1]);
-    const last = info.top.at(-1);
-    info.top.push({
-      name: leaders[i].split('|')[1],
-      score,
-      place: last?.score === score ? last.place : info.top.length + 1,
-    });
-  }
+  info.top = await ranked(day, leaders, player);
   info.leader = info.top[0];
   return info;
 }

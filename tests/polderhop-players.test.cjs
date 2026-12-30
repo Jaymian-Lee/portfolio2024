@@ -1,0 +1,161 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+const { questions, nonce, dayKey } = require('../backend/polderhop/game');
+const hash = (s) => createHash('sha256').update(s).digest('hex');
+
+// Isolate the HTTP handler from live Redis and keep production cookie,
+// identity resolution, score selection and response building in this test.
+const store = new Map(),
+  scores = new Map(),
+  counts = {};
+function command([op, key, ...args]) {
+  switch (op) {
+    case 'GET':
+      return store.get(key) || null;
+    case 'SET':
+      if (args.includes('NX') && store.has(key)) return null;
+      store.set(key, args[0]);
+      return 'OK';
+    case 'ZRANGE':
+      assert.match(key, /:all$/);
+      return [...scores]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, Number(args[1]) + 1)
+        .flat();
+    case 'ZSCORE':
+      return scores.get(args[0]) ?? null;
+    case 'ZCOUNT':
+      return [...scores.values()].filter((n) => n > Number(args[0].slice(1))).length;
+    case 'HGETALL':
+      return counts;
+    case 'DEL':
+    case 'GETDEL': {
+      const value = store.get(key) || null;
+      store.delete(key);
+      return value;
+    }
+    default:
+      throw Error(op);
+  }
+}
+const kv = require('../backend/kv');
+kv.kvCommand = command;
+kv.kvPipeline = (commands) => commands.map(command);
+kv.polderhopCommit = (key, old, next, finish) => {
+  if ((store.get(key) || null) !== old) return 0;
+  store.set(key, next);
+  if (finish) {
+    assert.ok(!scores.has(finish.player));
+    scores.set(finish.player, finish.score);
+    counts['score:' + finish.score] = 1;
+  }
+  return 1;
+};
+const handler = require('../backend/polderhop');
+const { guestName, profileKey } = require('../backend/polderhop/identity');
+
+function client() {
+  const ph = nonce(),
+    token = nonce();
+  const key = 'polderhop:session:' + hash(hash(ph) + token);
+  return {
+    connect(id) {
+      store.set(key, id);
+    },
+    async send(action, extra = {}, expected = 200) {
+      const req = {
+        method: 'POST',
+        headers: {
+          host: 'www.jaymian-lee.nl',
+          origin: 'https://www.jaymian-lee.nl',
+          'x-polderhop': '1',
+          'content-type': 'application/json',
+          cookie: 'ph=' + ph + '; ph_session=' + token,
+        },
+        body: { action, ...extra },
+      };
+      let result, code;
+      await handler(req, {
+        setHeader() {},
+        getHeader() {},
+        status(s) {
+          code = s;
+          return this;
+        },
+        json(data) {
+          result = data;
+        },
+      });
+      assert.equal(code, expected, action);
+      return result;
+    },
+  };
+}
+test('guest names are stable within the day and have no browser identifier', () => {
+  const name = guestName('user1', '2026-12-30');
+  assert.match(name, /^[a-zA-Z]+-\d{4}$/);
+  assert.equal(guestName('user1', '2026-12-30'), name);
+  assert.notEqual(guestName('user1', '2026-12-31'), name);
+  assert.notEqual(guestName('user2', '2026-12-30'), name);
+});
+test('guest finish, account claim, second device, ranking and logout', async (t) => {
+  t.mock.method(Date, 'now', () => Date.parse('2027-01-03T13:00:00Z'));
+  const a = client(),
+    b = client();
+  const { profile } = await a.send('status');
+  assert.equal(profile.signedIn, false);
+  assert.equal((await a.send('board')).rows.length, 0);
+  async function fly(mode) {
+    let view = await a.send('start', { mode });
+    for (let i = 0; i < 7; i++) {
+      const q = questions.find((q) => q.title === view.question.title);
+      view = await a.send('answer', { mode, turn: view.turn, answer: q.example, name: 'Spoof' });
+      if (i !== 6) view = await a.send('next', { mode, turn: view.turn });
+    }
+    return view;
+  }
+  const practice = await fly('practice');
+  assert.equal(practice.posted, undefined);
+  assert.equal(scores.size, 0);
+  const daily = await fly('daily');
+  assert.equal(daily.posted.name, profile.name);
+  assert.equal(daily.report.top[0].me, true);
+  assert.equal(daily.report.total, 1);
+  assert.equal(daily.posted.place, 1);
+  assert.equal(daily.score, 700);
+  assert.deepEqual((await b.send('board')).rows, [{ name: profile.name, score: 700, place: 1, me: false }]);
+  await a.send('publish', { name: 'Spoof' }, 400);
+  const account = hash('test-public-key');
+  store.set(profileKey(account), JSON.stringify({ name: 'LeeMaaster' }));
+  a.connect(account);
+  const claimed = await a.send('status');
+  assert.equal(claimed.posted.name, 'LeeMaaster');
+  assert.equal(claimed.report.top[0].name, 'LeeMaaster');
+  assert.equal(claimed.report.total, 1);
+  assert.equal(claimed.score, 700);
+  b.connect(account);
+  const again = await b.send('start');
+  assert.equal(again.phase, 'finish');
+  assert.deepEqual(again.posted, claimed.posted);
+  assert.deepEqual((await b.send('board')).rows, [{ name: 'LeeMaaster', score: 700, place: 1, me: true }]);
+  assert.equal(scores.size, 1);
+  assert.equal(counts['score:700'], 1);
+  await b.send('logout');
+  assert.equal((await b.send('status')).profile.signedIn, false);
+  assert.equal((await a.send('status')).profile.signedIn, true);
+  store.delete(profileKey(account));
+  assert.equal((await a.send('board')).rows[0].name, profile.name);
+  assert.equal((await a.send('status')).profile.signedIn, false);
+  const third = client();
+  for (let i = 0; i < 25; i++) scores.set(hash('t' + i), 600);
+  const id = hash('tail');
+  scores.set(id, 100);
+  store.set('polderhop:flight:' + dayKey(Date.now()) + ':account:' + account, id);
+  store.set(profileKey(account), JSON.stringify({ name: 'Second' }));
+  third.connect(account);
+  const board = await third.send('board');
+  assert.equal(board.rows.length, 21);
+  assert.equal(board.rows.at(-1).place, 27);
+  assert.ok(board.rows.at(-1).me);
+});

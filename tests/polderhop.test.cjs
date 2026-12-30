@@ -68,9 +68,9 @@ test('Tab and typo only propose an answer, next Enter confirms it once', () => {
   assert.equal(run(g, payload, 3000).view.score, hit.tier * 5);
   assert.equal(g.history.length, 1);
 });
-test('maximum, optional name and one daily score', () => {
+test('maximum, one automatic finish and no client-supplied leaderboard name', () => {
   const { g } = run(null, { action: 'start' });
-  assert.ok(!run(g, { action: 'publish', name: 'Piet' }).publish);
+  assert.ok(!run(g, { action: 'publish', name: 'Piet' }).changed);
   for (let n = 0; n < 7; n++) {
     const q = questions[g.ids[n]];
     const { view, completed } = run(g, { action: 'answer', turn: g.turn, answer: q.example });
@@ -80,10 +80,16 @@ test('maximum, optional name and one daily score', () => {
     assert.equal(view.examples[0].name, q.example);
     if (n < 6) run(g, { action: 'next', turn: g.turn });
   }
-  assert.ok(!run(g, { action: 'publish', name: '<script>' }).publish);
-  assert.ok(!run(g, { action: 'publish', name: 'Piet' }, 0, 'practice').publish);
-  assert.ok(run(g, { action: 'publish', name: 'Piet' }).publish);
-  assert.ok(!run(g, { action: 'publish', name: 'Piet2' }).publish);
+  for (const body of [
+    { action: 'publish', name: 'Piet' },
+    { action: 'status' },
+    { action: 'answer', turn: g.turn, name: 'Piet' },
+  ]) {
+    const replay = run(g, body);
+    assert.ok(!replay.changed && !replay.completed);
+    assert.equal(g.posted, undefined);
+    assert.equal(g.score, 210);
+  }
   assert.equal(nickname('  René_93  '), 'René_93');
   assert.equal(nickname('bad|name'), '');
 });
