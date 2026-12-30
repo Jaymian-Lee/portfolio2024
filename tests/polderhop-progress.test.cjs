@@ -48,14 +48,15 @@ test('Prices and free flight gifts are server controlled for every slot', () => 
   assert.equal(land(p, '2027-01-04', 0, false, false, true).earned, 0);
   assert.equal(p.flights, 0);
   for (let i = 1; i <= 40; i++) {
-    const reward = land(p, '2027-01-04', 700, false, false, true);
-    assert.equal(reward.earned, 7);
+    const date = new Date(Date.UTC(2027, 0, 3 + i)).toISOString().slice(0, 10);
+    const reward = land(p, date, 700, true, false, true);
+    assert.equal(reward.earned, 17);
     assert.equal(reward.gift, catalog.find((row) => row.flights === i)?.name);
     if (i === 2) assert.ok(wear(p, 'delft', true));
     if (i === 3) assert.equal(wear(p, 'delft', false), undefined);
   }
-  assert.deepEqual(p.days, {});
-  assert.equal(p.coins, 280);
+  assert.equal(Object.keys(p.days).length, 40);
+  assert.equal(p.coins, 680);
   assert.ok(wear(p, 'cosmos', false));
   for (const item of catalog) {
     const sample = { ...p, bought: [], coins: 300 };
@@ -89,7 +90,8 @@ test('Guest flights keep standings and gifts, but cannot mint drops even after s
   }
   assert.equal(weekly.get('gguest'), 700);
   const guest = await inventory(user, day, { item: 'delft' });
-  assert.equal(guest.progress.equipped.balloon, 'delft');
+  assert.ok(guest.error);
+  assert.equal(guest.progress.equipped.balloon, 'tulip');
   assert.ok((await inventory(user, day, { item: 'melon', buy: true })).error);
   const next = await inventory(user, '2027-01-04');
   assert.equal(next.progress.weekly, 0);
@@ -97,8 +99,9 @@ test('Guest flights keep standings and gifts, but cannot mint drops even after s
   const login = await inventory({ ...user, account: 'new' }, '2027-01-04');
   assert.equal(login.progress.canEarn, true);
   assert.equal(login.progress.coins, 0);
-  assert.equal(login.progress.flights, 3);
-  assert.equal(login.progress.equipped.balloon, 'delft');
+  assert.equal(login.progress.flights, 1);
+  assert.equal(login.progress.stats.practice, 2);
+  assert.equal(login.progress.equipped.balloon, 'tulip');
 });
 test('Concurrent orders, legacy guest transfer, weekly sums and tied payouts are idempotent', async () => {
   store.clear();
@@ -136,52 +139,99 @@ test('Concurrent orders, legacy guest transfer, weekly sums and tied payouts are
   assert.equal((await inventory(signed, next)).progress.wins, 1);
 });
 
-test('Transferred guest points advance medals and concurrent claims pay each reward once', async () => {
+test('Perfect practice flights advance only Proefpiloot, including across signup and concurrent claims', async () => {
   const guest = { device: 'ribbons' };
   const user = { ...guest, account: 'collector' };
   const day = '2027-01-03';
-  const flight = { daily: false, score: 700, history: Array.from({ length: 7 }, () => ({ points: 100 })) };
-  const claim = (pilot, medal) => inventory(pilot, day, { action: 'collect', medal, amount: 9000 });
-  const save = async (pilot, entry) => {
-    const view = await prepare(pilot, day, entry);
+  const save = async (pilot, score = 700) => {
+    const history = Array.from({ length: 7 }, () => ({ points: score / 7 }));
+    const view = await prepare(pilot, day, { daily: false, score, history });
     if (view.write) assert.equal(await kv.polderhopSave(view.write), 1);
+    assert.equal(view.reward.earned, 0);
+    assert.equal(view.reward.gift, undefined);
     return view;
   };
-  await save(guest, flight);
+  const claim = (pilot, medal) => inventory(pilot, day, { action: 'collect', medal, amount: 9000 });
+  await save(guest);
   assert.ok((await claim(guest, 'all')).error);
-  const transferred = await inventory(user, day);
-  assert.equal(transferred.progress.linkedPoints, 700);
-  assert.equal(transferred.progress.coins, 0);
-  assert.equal(transferred.progress.stats.practice, 1);
-  assert.equal(transferred.progress.medals.find((m) => m.id === 'takeoff').value, 1);
+  const { progress: transferred } = await inventory(user, day);
+  assert.equal(transferred.linkedPoints, undefined);
+  assert.equal(transferred.stats.practice, 1);
+  assert.deepEqual((await save(user, 0)).advances, []);
+  for (let n = 2; n <= 5; n++) {
+    assert.ok((await claim(user, 'all')).error);
+    const { progress: p, advances } = await save(user);
+    assert.deepEqual(advances, ['trainer']);
+    assert.equal(p.stats.practice, n);
+    assert.equal(p.coins, 0);
+    assert.equal(p.flights, 0);
+    assert.deepEqual(p.owned, transferred.owned);
+    assert.equal(p.medals.length, 16);
+    assert.ok(p.medals.every((m) => (m.id === 'trainer' ? m.value === n : m.value === 0)));
+    for (const key of ['flights', 'best', 'days', 'points', 'stars', 'combo', 'correct', 'streak', 'chain'])
+      assert.equal(p.stats[key], 0, key);
+  }
   assert.ok((await claim(user, '__proto__')).error);
-  assert.deepEqual((await save(user, { score: 0, daily: false })).advances, []);
-  const result = await save(user, flight);
-  const album = result.progress.medals;
-  assert.equal(album.length, 16);
-  assert.equal(new Set(album.map((m) => m.id)).size, 16);
-  assert.equal(result.progress.lastMedal, 'crown');
-  assert.equal(result.progress.coins, 7);
-  assert.equal(album.find((m) => m.id === 'stars').value, 14);
-  assert.equal(album.find((m) => m.id === 'orbit').value, 2);
-  assert.ok((await claim(user, 'orbit')).error);
   const other = { device: 'tablet', account: user.account };
-  const replies = await Promise.all([claim(user, 'takeoff'), claim(other, 'takeoff')]);
-  assert.deepEqual(
-    replies.filter((r) => r.payout).map((r) => r.payout),
-    [3],
-  );
-  const all = await Promise.all([claim(user, 'all'), claim(other, 'all'), claim(other, 'seven')]);
+  const claims = await Promise.all([claim(user, 'trainer'), claim(other, 'all')]);
   assert.equal(
-    all.reduce((sum, r) => sum + (r.payout || 0), 0),
-    64,
+    claims.reduce((sum, c) => sum + (c.payout || 0), 0),
+    8,
   );
-  assert.ok((await claim(user, 'all')).error);
-  const saved = (await inventory(other, day)).progress;
-  assert.equal(saved.coins, 74);
-  assert.equal(saved.medals.filter((m) => m.claimed).length, 7);
-  assert.equal((await save(user, flight)).progress.coins, 81);
-  assert.ok((await claim(user, 'all')).error);
+  const sixth = await save(user);
+  assert.deepEqual(sixth.advances, []);
+  assert.equal(sixth.progress.stats.practice, 6);
+  assert.equal(sixth.progress.coins, 8);
+  assert.equal(sixth.progress.lastMedal, 'trainer');
+  assert.ok((await claim(other, 'all')).error);
+});
+
+test('Mixed launch data recovers the daily record, keeps purchases and prevents a second payout', async () => {
+  const day = '2027-01-06',
+    user = { account: 'mixed', device: 'browser' };
+  const legacy = {
+    ...fresh(monday(day)),
+    dailyOnly: undefined,
+    coins: 12,
+    flights: 6,
+    claimed: ['spark'],
+    days: { [day]: { score: 210, earned: 12 } },
+    pilotStats: {
+      flights: 6,
+      practice: 5,
+      days: 1,
+      points: 3710,
+      best: 700,
+      stars: 36,
+      correct: 7,
+      combo: 7,
+      last: day,
+      dates: [day],
+      chain: 1,
+      streak: 1,
+    },
+  };
+  store.set('polderhop:purse:amixed', JSON.stringify(legacy));
+  store.set('polderhop:flight:' + day + ':account:mixed', 'original');
+  store.set(
+    'polderhop:flight:' + day + ':daily:original',
+    JSON.stringify({ score: 210, history: [{ points: 100 }, { points: 70 }, { points: 40 }] }),
+  );
+  for (let n = 0; n < 2; n++) {
+    const { progress: p } = await inventory(user, day);
+    assert.equal(p.flights, 1);
+    assert.equal(p.stats.practice, 5);
+    assert.equal(p.stats.points, 210);
+    assert.equal(p.stats.best, 210);
+    assert.equal(p.stats.stars, 1);
+    assert.equal(p.stats.correct, 3);
+    assert.equal(p.stats.combo, 2);
+    assert.equal(p.coins, 12);
+    assert.ok(p.owned.includes('delft'));
+    assert.ok(p.medals.find((m) => m.id === 'spark').claimed);
+    assert.equal(p.medals.find((m) => m.id === 'crown').value, 210);
+  }
+  assert.ok((await inventory(user, day, { action: 'collect', medal: 'spark' })).error);
 });
 test('Streaks cross Amsterdam calendar boundaries, skip duplicates and reset after missed days', async () => {
   const user = { device: 'streak', account: 'streak' };
@@ -223,12 +273,12 @@ test('Private summary includes guest days, separates practice from weekly scores
   for (let i = 0; i < 4; i++) await fly(user, '2027-01-06', false, 700);
   const stats = async (day) => (await inventory(user, day)).progress.stats;
   assert.deepEqual(await stats('2027-01-07'), {
-    flights: 7,
+    flights: 3,
     days: 3,
     practice: 4,
-    points: 3990,
+    points: 1190,
     best: 700,
-    stars: 35,
+    stars: 7,
     combo: 7,
     correct: 7,
     streak: 3,
@@ -246,9 +296,9 @@ test('All sixteen rewards are reachable and cannot be reclaimed after subsequent
   const { record, collect, album } = require('../backend/polderhop/medals');
   const wallet = fresh('2027-01-04');
   const history = Array.from({ length: 7 }, () => ({ points: 100 }));
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 105; i++) {
     const day = new Date(Date.UTC(2027, 0, 4 + i)).toISOString().slice(0, 10);
-    record(wallet, day, { daily: i < 10, score: 700, history });
+    record(wallet, day, { daily: i < 100, score: 700, history });
   }
   assert.ok(album(wallet).every((m) => m.value === m.goal));
   const expected = album(wallet).reduce((sum, m) => sum + m.amount, 0);
@@ -264,7 +314,7 @@ async function saveFlight(user, day, score, daily) {
   const { write } = await prepare(user, day, { daily, score, history: [{ points: 100 }] });
   assert.equal(await kv.polderhopSave(write), 1);
 }
-test('Concurrent guest claims transfer all practice scores and keep the original account daily exactly once', async () => {
+test('Concurrent guest claims transfer only the practice count and keep the account daily exactly once', async () => {
   const day = '2027-01-05',
     user = { device: 'second', account: 'existing' };
   await saveFlight({ ...user, device: 'first' }, day, 210, true);
@@ -272,12 +322,12 @@ test('Concurrent guest claims transfer all practice scores and keep the original
   await saveFlight({ device: user.device }, day, 350, false);
   await saveFlight({ device: user.device }, day, 200, false);
   const claims = await Promise.all([inventory(user, day), inventory(user, day)]);
-  assert.equal(claims.filter((c) => c.progress.linkedPoints === 550).length, 1);
+  assert.ok(claims.every((c) => !c.progress.linkedPoints));
   for (const { progress: p } of claims) {
-    assert.equal(p.flights, 3);
-    assert.equal(p.stats.points, 760);
-    assert.equal(p.stats.best, 350);
-    assert.equal(p.stats.stars, 3);
+    assert.equal(p.flights, 1);
+    assert.equal(p.stats.points, 210);
+    assert.equal(p.stats.best, 210);
+    assert.equal(p.stats.stars, 1);
     assert.equal(p.stats.practice, 2);
     assert.equal(p.coins, 22);
   }
@@ -295,22 +345,28 @@ test('An in-progress account flight takes precedence over another device on the 
   await saveFlight({ ...user, device: 'first' }, day, 250, true);
   assert.equal((await inventory(user, day)).progress.stats.points, 250);
 });
-test('Existing weekly guest score and last stored practice count once, including after a week rolls over', async () => {
+test('Legacy guest practice stays separate from the weekly score, including after a week rolls over', async () => {
   const day = '2027-01-10',
     user = { device: 'legacy', account: 'old' };
   store.set(
     'polderhop:purse:glegacy',
-    JSON.stringify({ ...fresh(monday(day)), flights: 2, days: { [day]: { score: 400, earned: 0 } } }),
+    JSON.stringify({
+      ...fresh(monday(day)),
+      dailyOnly: undefined,
+      flights: 2,
+      days: { [day]: { score: 400, earned: 0 } },
+    }),
   );
   store.set(
     'polderhop:flight:' + day + ':practice:legacy',
     JSON.stringify({ score: 350, reward: { guest: true }, history: [{ points: 100 }] }),
   );
   const { progress: p } = await inventory(user, day);
-  assert.equal(p.linkedPoints, 750);
-  assert.equal(p.stats.stars, 1);
-  assert.equal((await inventory(user, day)).progress.stats.points, 750);
-  assert.equal((await inventory(user, '2027-01-11')).progress.stats.points, 750);
+  assert.equal(p.linkedPoints, 400);
+  assert.equal(p.stats.stars, 0);
+  assert.equal(p.stats.practice, 1);
+  assert.equal((await inventory(user, day)).progress.stats.points, 400);
+  assert.equal((await inventory(user, '2027-01-11')).progress.stats.points, 400);
 });
 test('A guest day from an earlier week fills a streak gap without moving the latest flight', async () => {
   const user = { device: 'sunday', account: 'monday' };

@@ -223,6 +223,11 @@ dialog:has(.pass-scene) {
 #pass-stats dl div:nth-child(odd) {
   background: #101a2d;
 }
+#pass-stats dl.training {
+  margin-top: 8px;
+  border-top: 2px solid #446785;
+  color: #a6f8ff;
+}
 #pass-stats dd {
   margin: 0;
   color: var(--gold);

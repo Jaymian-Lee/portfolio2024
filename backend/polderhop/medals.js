@@ -26,13 +26,13 @@ function album(p) {
     id,
     goal,
     amount,
-    value: Math.min(goal, stats[key] || 0),
+    value: p.claimed?.includes(id) ? goal : Math.min(goal, stats[key] || 0),
     claimed: p.claimed?.includes(id) || false,
   }));
 }
 
-// Guest wallets keep only counters, never answers. Practice flights can be
-// combined immediately. Daily counters stay separate until dates are deduplicated.
+// Daily counters stay separate until dates are deduplicated. A practice
+// landing carries only a count, never points or answer statistics.
 function addFlight(totals, { score, history = [] }) {
   totals.flights = (totals.flights || 0) + 1;
   totals.points = (totals.points || 0) + score;
@@ -48,7 +48,8 @@ function addFlight(totals, { score, history = [] }) {
 }
 
 function record(p, day, landing) {
-  return credit(p, day, landing.daily, addFlight({}, landing));
+  if (!landing.daily && !landing.score) return [];
+  return credit(p, day, landing.daily, landing.daily ? addFlight({}, landing) : { flights: 1 });
 }
 
 function credit(p, day, daily, totals) {
@@ -78,9 +79,9 @@ function credit(p, day, daily, totals) {
     stats.chain = Math.max(run, day < stats.last ? stats.chain : 0);
     stats.streak = Math.max(stats.streak, stats.chain);
     stats.dates = ordered.filter((d) => Date.parse(stats.last) - Date.parse(d) < 365 * 86400000);
+    for (const key of ['flights', 'points', 'stars']) stats[key] = (stats[key] || 0) + (totals[key] || 0);
+    for (const key of ['best', 'correct', 'combo']) stats[key] = Math.max(stats[key] || 0, totals[key] || 0);
   } else stats.practice = (stats.practice || 0) + totals.flights;
-  for (const key of ['flights', 'points', 'stars']) stats[key] = (stats[key] || 0) + (totals[key] || 0);
-  for (const key of ['best', 'correct', 'combo']) stats[key] = Math.max(stats[key] || 0, totals[key] || 0);
   const advances = album(p).filter((m, i) => m.value > old[i].value);
   const latest = advances.findLast((m) => m.value === m.goal);
   if (latest) p.lastMedal = latest.id;

@@ -20,8 +20,9 @@ export function stall(p, button) {
   }
   return `<button data-action="shop" class="stall" aria-label="${label}">${content}</button>`;
 }
-export function earnings(reward, p) {
+export function earnings(reward, p, practice = false) {
   if (!p) return '';
+  if (practice) return p.canEarn ? '' : `<button class="loot" data-action="shop"><span>Proefpiloot<small>Bewaar je oefenvluchten met een account.</small></span><strong>Winkel ›</strong></button>`;
   const { earned, extra, bonus, gift } = reward || {};
   if (!gift && !p.canEarn)
     return `<button class="loot" data-action="shop">${drop}<span>Druppels sparen?<small>Maak een account aan of log in.</small></span><strong>Winkel ›</strong></button>`;
@@ -32,7 +33,7 @@ export function earnings(reward, p) {
     : earned
       ? [extra ? '+' + extra + ' scorebonus' : '', bonus ? '+10 voor #1' : ''].filter(Boolean).join(' · ')
       : '';
-  return `<button class="loot${gift ? ' gift' : ''}" data-action="shop">${drop}<span>${earned ? '+' + drops(earned) : drops(p.coins)}<small>${note || (reward && !earned ? 'Scoor tijdens het oefenen voor druppels' : earned ? 'Je hebt nu ' + drops(p.coins) : 'Bekijk je collectie')}</small></span><strong>Winkel ›</strong></button>`;
+  return `<button class="loot${gift ? ' gift' : ''}" data-action="shop">${drop}<span>${earned ? '+' + drops(earned) : drops(p.coins)}<small>${note || (earned ? 'Je hebt nu ' + drops(p.coins) : 'Bekijk je collectie')}</small></span><strong>Winkel ›</strong></button>`;
 }
 function thumbnail(canvas, item) {
   const source = document.createElement('canvas');
@@ -67,7 +68,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
    progress.canEarn
      ? ''
      : `<div class="drop-account">
-  <p>Met een account bewaar je je punten en spaar je druppels.</p>
+  <p>Met een account spaar je druppels voor je dagvluchten.</p>
   <div><button class="primary" data-action="create">Account maken</button><button data-action="login">Inloggen</button></div>
  </div>`
  }
@@ -84,7 +85,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
    .join('')}</div>
  <div class="stock"></div></div>
  </div>
- <details class="rules"><summary>Hoe verdien ik druppels?</summary><p>Log in voor je vlucht om druppels te verdienen. Als gast kun je wel meedoen aan het klassement en cadeaus vrijspelen.</p><p>Maak een dagvlucht af voor <b>10 druppels</b> plus 1 per 100 punten. Sta je bij het landen op plek 1? Dan krijg je meteen <b>10 extra</b>.</p><p>Oefenen levert <b>4 druppels</b> op plus 1 per 200 punten. Geef minstens één goed antwoord. Elke geldige vlucht telt mee voor je cadeaus.</p><p>De hoogste som van de dagscores van maandag t/m zondag wint <b>50 druppels</b>. Bij gelijkspel wint iedereen op plek 1. Na middernacht in Nederland staat de bonus bij je volgende bezoek klaar.</p><p>Je kunt alles passen. Test de reacties met × (tijd om), ✓ (goed) en ★ (legendarisch). Wat je draagt verandert je score niet.</p></details>
+ <details class="rules"><summary>Hoe verdien ik druppels?</summary><p>Log in voor je dagvlucht om druppels te verdienen. Als gast kun je wel meedoen aan het klassement en cadeaus vrijspelen.</p><p>Maak een dagvlucht af voor <b>10 druppels</b> plus 1 per 100 punten. Sta je bij het landen op plek 1? Dan krijg je meteen <b>10 extra</b>.</p><p>Alleen dagvluchten tellen voor cadeaus. Voltooi 5 oefenvluchten met telkens minstens één goed antwoord en claim één keer <b>8 druppels</b> voor Proefpiloot.</p><p>De hoogste som van de dagscores van maandag t/m zondag wint <b>50 druppels</b>. Bij gelijkspel wint iedereen op plek 1. Na middernacht in Nederland staat de bonus bij je volgende bezoek klaar.</p><p>Je kunt alles passen. Test de reacties met × (tijd om), ✓ (goed) en ★ (legendarisch). Wat je draagt verandert je score niet.</p></details>
  <div class="record"></div>${progress.canEarn ? '<button class="saveinfo" data-action="player">✓ Opgeslagen · Mijn vliegpas ›</button>' : ''}`;
   const ctx = $('canvas').getContext('2d');
   function draw(now) {
@@ -116,12 +117,12 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
   }
   function refresh() {
     $('.purse').innerHTML = drop + ' ' + progress.coins;
-    const next = gifts.find((i) => i.flights > progress.flights);
+    const next = gifts.find((i) => !progress.owned.includes(i.id));
     $('.milestone').innerHTML =
       '<span>' +
       progress.flights +
       ' ' +
-      (progress.flights === 1 ? 'vlucht' : 'vluchten') +
+      (progress.flights === 1 ? 'dagvlucht' : 'dagvluchten') +
       '</span><span>' +
       (next
         ? 'Nog ' + (next.flights - progress.flights) + ' tot <b>' + next.name + '</b>'
@@ -149,7 +150,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
       .map((i) => {
         const equipped = i.id === progress.equipped[slot],
           owned = progress.owned.includes(i.id);
-        return `<button data-item="${i.id}" aria-pressed="${i.id === item.id}"><canvas aria-hidden="true"></canvas>${i.name}<small class="${equipped ? 'worn' : ''}">${equipped ? '✓ Aan' : owned ? 'In bezit' : i.flights ? i.flights + ' vluchten' : drop + ' ' + i.cost}</small></button>`;
+        return `<button data-item="${i.id}" aria-pressed="${i.id === item.id}"><canvas aria-hidden="true"></canvas>${i.name}<small class="${equipped ? 'worn' : ''}">${equipped ? '✓ Aan' : owned ? 'In bezit' : i.flights ? i.flights + ' dagvluchten' : drop + ' ' + i.cost}</small></button>`;
       })
       .join('');
     grid.querySelectorAll('button').forEach((b) => thumbnail(b.firstChild, find(b.dataset.item)));
@@ -173,7 +174,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
         : item.flights
           ? 'Nog ' +
             (item.flights - progress.flights) +
-            (item.flights === progress.flights + 1 ? ' vlucht' : ' vluchten')
+            (item.flights === progress.flights + 1 ? ' dagvlucht' : ' dagvluchten')
           : diff > 0
             ? 'Nog ' + diff + ' ' + drop
             : 'Koop & draag · ' + item.cost + drop;

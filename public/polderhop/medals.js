@@ -3,27 +3,27 @@ import { paintPilot } from './pilot.js';
 
 // A pixel motif, ribbon colour and description for each mark in the flight book.
 const marks = {
-  takeoff: ['Los van de grond', 'Maak je eerste vlucht af.', 0, 'balloon'],
+  takeoff: ['Los van de grond', 'Maak je eerste dagvlucht af.', 0, 'balloon'],
   sunrise: ['Ochtendgloren', 'Voltooi een dagvlucht.', 1, 'sun'],
-  seven: ['Zevenklapper', 'Geef 7 goede antwoorden in één vlucht.', 2, '7'],
+  seven: ['Zevenklapper', 'Geef 7 goede antwoorden in één dagvlucht.', 2, '7'],
   spark: ['Sterrenvanger', 'Geef een legendarisch antwoord.', 3, 'star'],
-  wind: ['Wind in de rug', 'Scoor 350 punten in één vlucht.', 2, 'plane'],
+  wind: ['Wind in de rug', 'Scoor 350 punten in één dagvlucht.', 2, 'plane'],
   trainer: ['Proefpiloot', 'Maak 5 oefenvluchten met punten.', 0, 'book'],
   comet: [
     'Vurige reeks',
-    'Geef 3 keer op rij een zeldzaam of legendarisch antwoord in één vlucht.',
+    'Geef 3 keer op rij een zeldzaam of legendarisch antwoord in één dagvlucht.',
     1,
     'bolt',
   ],
   tulips: ['Tulpenroute', 'Voltooi 3 dagen op rij de dagvlucht.', 0, 'tulip'],
-  cloud: ['Boven de wolken', 'Scoor 500 punten in één vlucht.', 3, 'cloud'],
+  cloud: ['Boven de wolken', 'Scoor 500 punten in één dagvlucht.', 3, 'cloud'],
   islands: ['Eilandhopper', 'Voltooi 10 dagvluchten.', 2, 'waves'],
   stars: ['Sterrenhemel', 'Verzamel 25 legendarische antwoorden.', 3, 'sparkle'],
-  orbit: ['In een baan', 'Maak 25 vluchten af.', 2, 'planet'],
-  crown: ['Kroon van de polder', 'Scoor 700 punten in één vlucht.', 1, 'crown'],
+  orbit: ['In een baan', 'Maak 25 dagvluchten af.', 2, 'planet'],
+  crown: ['Kroon van de polder', 'Scoor 700 punten in één dagvlucht.', 1, 'crown'],
   week: ['Weekvlieger', 'Voltooi 7 dagen op rij de dagvlucht.', 3, 'moon'],
-  miles: ['Luchtkilometers', 'Verzamel 20.000 punten.', 1, 'cup'],
-  century: ['Polderlegende', 'Maak 100 vluchten af.', 0, 'heart'],
+  miles: ['Luchtkilometers', 'Verzamel 20.000 dagpunten.', 1, 'cup'],
+  century: ['Polderlegende', 'Maak 100 dagvluchten af.', 0, 'heart'],
 };
 const shapes = {
   star: 'M7 0h2v3h1v2h5v2h-1v1h-1v1h-2v2h1v4h-2v-1H9v-1H7v1H6v1H4v-4h1V9H3V8H2V7H1V5h5V3h1z',
@@ -81,9 +81,9 @@ export function albumLink(p) {
  <span>Prestaties · ${n}/${ms.length}${meter(n, ms.length)}
  <small>${amount ? 'Claim ' + drops(amount) : 'Bekijk je medailles'} ›</small></span></button>`;
 }
-export function arrivalCard(p, advances = []) {
+export function arrivalCard(p, advances = [], practice = false) {
   if (!p?.medals) return '';
-  const ms = p.medals,
+  const ms = p.medals.filter((m) => (m.id === 'trainer') === practice),
     available = ms.filter(ready);
   const fresh = available.filter((m) => advances.includes(m.id));
   const next = ms
@@ -91,13 +91,13 @@ export function arrivalCard(p, advances = []) {
     .sort(
       (a, b) => Number(advances.includes(b.id)) - Number(advances.includes(a.id)) || ratio(b) - ratio(a),
     )[0];
-  const m = fresh.at(-1) || available[0] || next;
+  const m = fresh.at(-1) || available[0] || next || (practice ? ms[0] : null);
   const title =
     fresh.length > 1 ? fresh.length + ' nieuwe medailles' : m ? marks[m.id][0] : 'Alle medailles binnen!';
   const text = available.length
     ? 'Claim ' + drops(sum(ms)) + ' ›'
     : m
-      ? fmt(m.value) + ' / ' + fmt(m.goal) + ' · Prestaties ›'
+      ? fmt(m.value) + ' / ' + fmt(m.goal) + (m.claimed ? ' · Binnen ✓' : ' · Prestaties ›')
       : 'Bekijk je prestaties ›';
   return `<button class="pilot-awards ${available.length ? 'ripe' : ''}" data-action="medals">
  ${portrait(p)}
@@ -206,8 +206,7 @@ export function openAlbum({ dialog, progress, api, update, effect }) {
  ${amount ? `<button class="primary" data-medal="all">Claim alles · ${amount} ${drop}</button>` : '<span class="shelf-star">' + icon('star') + '</span>'}
  <p role="status"></p>`;
     find('[role=status]').textContent =
-      message ||
-      (amount ? 'Je beloningen liggen klaar!' : 'Dagvluchten en oefenvluchten met punten tellen mee.');
+      message || (amount ? 'Je beloningen liggen klaar!' : 'Alleen Proefpiloot telt oefenvluchten.');
     const upcoming = ms.filter((m) => m.value < m.goal).sort((a, b) => ratio(b) - ratio(a));
     list.innerHTML = [
       ['Te claimen', ms.filter(ready)],

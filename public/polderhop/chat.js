@@ -58,7 +58,7 @@ function hello(name, p, state) {
   else if (last?.gift && p.flights === state.progress?.flights)
     line = pick('gift', [
       'Ik heb een pakje voor je. Er staat “' + last.gift + '” op. Zullen we het openmaken?',
-      'Je cadeau ligt klaar! Met ' + p.flights + ' vluchten heb je ' + last.gift + ' verdiend.',
+      'Je cadeau ligt klaar! Met ' + p.flights + ' dagvluchten heb je ' + last.gift + ' verdiend.',
     ]);
   else if (last?.earned)
     line = pick('flight', [
@@ -69,7 +69,7 @@ function hello(name, p, state) {
       'Met ' + latest.score + ' punten heb je de meeuwen wel even stil gekregen.',
       last.bonus
         ? 'Bij de landing op één! Die 10 extra druppels heb je dik verdiend.'
-        : 'Zullen we iets moois uitzoeken voor vlucht nummer ' + (p.flights + 1) + '?',
+        : 'Zullen we iets moois uitzoeken voor dagvlucht nummer ' + (p.flights + 1) + '?',
     ]);
   else if (!p.canEarn)
     line = pick('guest', [
@@ -77,23 +77,23 @@ function hello(name, p, state) {
       'Mijn plu staat al klaar. Log in of maak een account aan om druppels te sparen.',
       'Als gast kun je cadeaus vrijspelen. Met een account verdien je ook druppels!',
       'Zin om wat te passen? Dat kan zo. Voor druppels heb je een account nodig.',
-      'Ik ben Pim Plens! Met een account vang ik druppels voor je op bij elke geslaagde vlucht.',
+      'Ik ben Pim Plens! Met een account vang ik druppels voor je op bij elke dagvlucht.',
       'Je kunt hier alles uitproberen. Maak een account aan om druppels te verdienen.',
     ]);
   else if (!p.flights)
     line = pick('first', [
       'Ik ben Pim Plens. Ik spaar druppels en verkoop alles wat je ballon een beetje gekker maakt.',
-      'Zo te zien ben je nog droog. Na je eerste vlucht rammelen de druppels al in je potje!',
+      'Zo te zien ben je nog droog. Na je eerste dagvlucht rammelen de druppels al in je potje!',
       'Mijn eerste klant met zo’n mooie ballon vandaag. Even passen? Dat is gratis.',
-      'Je hoeft echt niet op regen te wachten. Zelfs met oefenen spaar je druppels.',
+      'Geen regen op komst? Met een dagvlucht vul je ook je potje.',
       'Ik ben Pim. Dat eendje daar is mijn boekhouder. Hij rekent alles om naar brood.',
-      'Mooie dag voor een eerste vlucht. Ik zal de druppels voor je opvangen!',
+      'Mooie dag voor een eerste dagvlucht. Ik zal de druppels voor je opvangen!',
     ]);
   else
     line = pick('regular', [
       p.coins
         ? 'Nog steeds droog onder mijn plu. Je hebt al ' + drops(p.coins) + ' gespaard!'
-        : 'Je potje is leeg. Zin in een oefenvlucht? Eén goed antwoord en een veilige landing zijn genoeg.',
+        : 'Je potje is leeg. Heb je nog een medaille klaarstaan op je vliegpas?',
       'Ik herken je aan je landing. Al ' + p.flights + ' keer gevlogen en nog geen deuk in mijn dak!',
       outfit.pilot === 'king'
         ? 'Majesteit! Zal ik uw kroon even oppoetsen?'
@@ -150,7 +150,7 @@ export function visit({ dialog, profile, progress, state, shop, effect, api }) {
         .filter((i) => i.cost && !p.owned.includes(i.id))
         .sort((a, b) => a.cost - b.cost);
       const options = available.filter((i) => i.cost <= p.coins);
-      const next = catalog.filter((i) => i.flights > p.flights).sort((a, b) => a.flights - b.flights)[0];
+      const next = catalog.filter((i) => i.flights && !p.owned.includes(i.id)).sort((a, b) => a.flights - b.flights)[0];
       const ideas = options.map((item) => ({
         item,
         text:
@@ -170,7 +170,7 @@ export function visit({ dialog, profile, progress, state, shop, effect, api }) {
           text:
             'Nog ' +
             left +
-            (left === 1 ? ' vlucht' : ' vluchten') +
+            (left === 1 ? ' dagvlucht' : ' dagvluchten') +
             ' en je krijgt ' +
             next.name +
             ' cadeau. Wil je alvast passen?',
@@ -248,8 +248,8 @@ export function visit({ dialog, profile, progress, state, shop, effect, api }) {
         if (!progress.canEarn) {
           say(
             pick('guest-save', [
-              'Maak in de winkel een account aan of log in. Vanaf je volgende vlucht vang ik druppels voor je op!',
-              'Om druppels te verdienen heb je een account nodig. Ingelogd? Dan kun je zelfs oefenen om te sparen.',
+              'Maak in de winkel een account aan of log in. Vanaf je volgende dagvlucht vang ik druppels voor je op!',
+              'Om druppels te verdienen heb je een account nodig. Ingelogd? Dan spaar je met elke dagvlucht.',
               'Log in of maak een account aan in de winkel. Een dagvlucht levert dan al 10 druppels op!',
             ]),
             'tip',
@@ -259,10 +259,10 @@ export function visit({ dialog, profile, progress, state, shop, effect, api }) {
         say(
           pick('save', [
             'Een dagvlucht is 10 druppels waard. Voor elke 100 punten komt er eentje bij.',
-            'Oefen een hele vlucht met minstens één goed antwoord. Dat is 4 druppels plus 1 per 200 punten.',
+            'Vijf oefenvluchten met telkens minstens één goed antwoord? Claim één keer 8 druppels voor Proefpiloot!',
             'Sta je bij de landing op plek 1? Dan krijg je meteen 10 extra druppels. Ook als je die plek deelt.',
             'De meeste dagpunten van maandag tot en met zondag? Dan liggen er bij je volgende bezoek 50 extra druppels klaar.',
-            'Na drie vluchten krijg je de Delfts blauwe ballon cadeau. Oefenvluchten met een goed antwoord tellen mee!',
+            'Na drie dagvluchten krijg je de Delfts blauwe ballon cadeau. Hij past precies bij mijn servies!',
           ]),
           'tip',
         );

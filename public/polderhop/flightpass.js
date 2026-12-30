@@ -24,9 +24,8 @@ function stats(p, nextTitle) {
   const s = p.stats;
   const lines = [
     ['Dagvluchten', fmt(s.days)],
-    ['Oefenvluchten', fmt(s.practice)],
-    ['Punten totaal', fmt(s.points)],
-    ['Gemiddeld per vlucht', s.flights ? fmt(Math.round(s.points / s.flights)) : '–'],
+    ['Dagpunten totaal', fmt(s.points)],
+    ['Gemiddelde dagscore', s.flights ? fmt(Math.round(s.points / s.flights)) : '–'],
     ['Legendarische antwoorden', fmt(s.stars)],
     ['Meeste goed in één vlucht', s.correct],
     ['Zeldzaam of hoger op rij', s.combo],
@@ -36,20 +35,21 @@ function stats(p, nextTitle) {
     ['Volgende titel', nextTitle || 'Maximaal'],
   ];
   return `<dl>${lines.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    <p>Ook gekoppelde gastpunten tellen mee. Oefenvluchten tellen vanaf één goed antwoord.</p>`;
+    <dl class="training"><div><dt>Oefenvluchten</dt><dd>${fmt(s.practice)}</dd></div></dl>
+    <p>Alleen voor Proefpiloot · Voltooi 5 oefenvluchten met minstens één goed antwoord per vlucht.</p>`;
 }
 
 export function flightPass(p, name, place) {
   const s = p.stats;
-  const count = p.medals.filter((m) => m.value === m.goal).length;
-  const rank = Math.min(titles.length - 1, Math.floor(count / 4));
-  const left = 4 - (count % 4);
+  const count = p.medals.filter((m) => m.id !== 'trainer' && m.value === m.goal).length;
+  const rank = count === 15 ? titles.length - 1 : Math.floor(count / 4);
+  const left = Math.min(15, (rank + 1) * 4) - count;
   const target = titles[rank + 1]
-    ? `Nog ${left} ${left === 1 ? 'medaille' : 'medailles'} tot ${titles[rank + 1]}`
-    : 'Alle medailles binnen!';
+    ? `Nog ${left} ${left === 1 ? 'dagmedaille' : 'dagmedailles'} tot ${titles[rank + 1]}`
+    : 'Alle dagmedailles binnen!';
   const tiles = [
-    ['cup', s.flights ? fmt(s.best) : '–', 'Record'],
-    ['balloon', fmt(s.flights), 'Vluchten'],
+    ['cup', s.flights ? fmt(s.best) : '–', 'Dagrecord'],
+    ['balloon', fmt(s.flights), 'Dagvluchten'],
     ['bolt', days(s.chain), 'Dagreeks'],
   ];
   return `<div class="pass-scene">
