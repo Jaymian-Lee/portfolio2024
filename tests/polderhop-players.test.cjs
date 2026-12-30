@@ -113,7 +113,7 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(profile.signedIn, false);
   assert.equal((await a.send('board')).rows.length, 0);
   async function fly(mode) {
-    let view = await a.send('start', { mode });
+    let view = await a.send('start', { mode,reset:mode==='practice' });
     for (let i = 0; i < 7; i++) {
       const q = questions.find((q) => q.title === view.question.title);
       view = await a.send('answer', { mode, turn: view.turn, answer: q.example, name: 'Spoof' });
@@ -123,7 +123,8 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   }
   const practice = await fly('practice');
   assert.equal(practice.posted, undefined);
-  assert.equal(practice.progress.coins,7);
+  assert.equal(practice.progress.coins,0);
+  assert.equal(practice.reward.earned,0);
   assert.equal(scores.size, 0);
   const daily = await fly('daily');
   assert.equal(daily.posted.name, profile.name);
@@ -131,11 +132,12 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(daily.report.total, 1);
   assert.equal(daily.posted.place, 1);
   assert.equal(daily.score, 700);
-  assert.equal(daily.reward.bonus,10);
-  assert.equal(daily.progress.coins,34);
-  assert.equal((await a.send('status')).progress.coins,34);
+  assert.equal(daily.reward.bonus,0);
+  assert.equal(daily.progress.coins,0);
+  assert.equal((await a.send('status')).progress.coins,0);
   const bought=await a.send('wear',{item:'melon',buy:true,cost:0});
-  assert.equal(bought.progress.coins,22);
+  assert.equal(bought.progress.coins,0);
+  assert.ok(bought.error);
   assert.deepEqual((await b.send('board')).rows, [{ name: profile.name, score: 700, place: 1, me: false }]);
   await a.send('publish', { name: 'Spoof' }, 400);
   const account = hash('test-public-key');
@@ -146,11 +148,14 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(claimed.report.top[0].name, 'LeeMaaster');
   assert.equal(claimed.report.total, 1);
   assert.equal(claimed.score, 700);
+  assert.equal(claimed.progress.coins,0);
+  assert.equal((await fly('practice')).progress.coins,7);
+  assert.equal((await a.send('wear',{item:'daisy',buy:true})).progress.coins,3);
   b.connect(account);
   const again = await b.send('start');
   assert.equal(again.phase, 'finish');
-  assert.equal(again.progress.coins,22);
-  assert.equal(again.progress.equipped.balloon,'melon');
+  assert.equal(again.progress.coins,3);
+  assert.equal(again.progress.equipped.pilot,'daisy');
   assert.deepEqual(again.posted, claimed.posted);
   assert.deepEqual((await b.send('board')).rows, [{ name: 'LeeMaaster', score: 700, place: 1, me: true }]);
   assert.equal(scores.size, 1);
@@ -191,20 +196,25 @@ test('verified Supabase identity binds a guest flight to the account, resumes on
     assert.equal(status,expected,action);
     return {body,header};
   }
-  let v=(await send(a,null,'start',{mode:'practice'})).body;
+  async function practice(token){
+  let v=(await send(a,token,'start',{mode:'practice',reset:true})).body;
   for(let i=0;i<7;i++){
     const q=questions.find(q=>q.title===v.question.title);
-    v=(await send(a,null,'answer',{mode:'practice',turn:v.turn,answer:q.example})).body;
-    if(i<6)v=(await send(a,null,'next',{mode:'practice',turn:v.turn})).body;
+    v=(await send(a,token,'answer',{mode:'practice',turn:v.turn,answer:q.example})).body;
+    if(i<6)v=(await send(a,token,'next',{mode:'practice',turn:v.turn})).body;
   }
-  assert.equal(v.progress.coins,7);
-  await send(a,null,'wear',{item:'daisy',buy:true});
+  return v.progress.coins;
+  }
+  assert.equal(await practice(null),0);
   const guest = (await send(a,null,'start')).body;
   assert.equal(guest.profile.signedIn,false);
   const started = (await send(a,'account-token-one','status')).body;
   assert.equal(started.profile.provider,'supabase');
   assert.equal(started.turn,guest.turn);
   assert.equal(started.profile.name,'Vliegpiloot');
+  assert.equal(started.progress.coins,0);
+  assert.equal(await practice('account-token-one'),7);
+  await send(a,'account-token-one','wear',{item:'daisy',buy:true});
   const same = (await send(b,'account-token-one','start')).body;
   assert.equal(same.turn,guest.turn);
   assert.equal(same.progress.coins,3);

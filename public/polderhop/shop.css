@@ -541,3 +541,49 @@ button.saveinfo {
     margin-top: 5px;
   }
 }
+.drop-account {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  clip-path: var(--pixel);
+  background: #102037;
+  border-left: 4px solid #67e3ff;
+}
+.drop-account p {
+  margin: 0;
+  flex: 1;
+  color: #e3f7ff;
+  font-size: 14px;
+}
+.drop-account div {
+  display: flex;
+  gap: 7px;
+}
+.drop-account button {
+  font-size: 18px;
+  letter-spacing: 0.7px;
+  min-height: 38px;
+  padding: 4px 11px 6px;
+}
+@media (max-width: 700px) {
+  .drop-account {
+    display: grid;
+    gap: 7px;
+    padding: 8px 10px;
+    margin-top: 10px;
+  }
+  .drop-account p {
+    font-size: 13px;
+  }
+  .drop-account button {
+    flex: 1;
+    padding-inline: 3px;
+    letter-spacing: 0.3px;
+    font-size: 17px;
+  }
+  dialog:has(.drop-account) .stock {
+    max-height: clamp(124px, calc(72dvh - 315px), 360px);
+  }
+}

@@ -71,6 +71,15 @@ function hello(name, p, state) {
         ? 'Bij de landing op één! Die 10 extra druppels heb je dik verdiend.'
         : 'Zullen we iets moois uitzoeken voor vlucht nummer ' + (p.flights + 1) + '?',
     ]);
+  else if (!p.canEarn)
+    line = pick('guest', [
+      'Alles passen mag! Wil je ook druppels verdienen? Maak dan een account aan of log in.',
+      'Mijn plu staat al klaar. Log in of maak een account aan om druppels te sparen.',
+      'Als gast kun je cadeaus vrijspelen. Met een account verdien je ook druppels!',
+      'Zin om wat te passen? Dat kan zo. Voor druppels heb je een account nodig.',
+      'Ik ben Pim Plens! Met een account vang ik druppels voor je op bij elke geslaagde vlucht.',
+      'Je kunt hier alles uitproberen. Maak een account aan om druppels te verdienen.',
+    ]);
   else if (!p.flights)
     line = pick('first', [
       'Ik ben Pim Plens. Ik spaar druppels en verkoop alles wat je ballon een beetje gekker maakt.',
@@ -236,6 +245,17 @@ export function visit({ dialog, profile, progress, state, shop, effect, api }) {
         );
         break;
       case 'save':
+        if (!progress.canEarn) {
+          say(
+            pick('guest-save', [
+              'Maak in de winkel een account aan of log in. Vanaf je volgende vlucht vang ik druppels voor je op!',
+              'Om druppels te verdienen heb je een account nodig. Ingelogd? Dan kun je zelfs oefenen om te sparen.',
+              'Log in of maak een account aan in de winkel. Een dagvlucht levert dan al 10 druppels op!',
+            ]),
+            'tip',
+          );
+          break;
+        }
         say(
           pick('save', [
             'Een dagvlucht is 10 druppels waard. Voor elke 100 punten komt er eentje bij.',

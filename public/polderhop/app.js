@@ -139,7 +139,6 @@ async function shop(gift, preview) {
       update: updateProgress,
       gift,
       preview,
-      profile: mode === 'daily' ? daily?.profile : null,
       ...s,
     });
     $('#shop [data-slot][aria-pressed=true]')?.focus({ preventScroll: true });
@@ -538,6 +537,9 @@ function offerProfile(s) {
 }
 
 function passport(page = 'player') {
+  const returnItem =
+    modal.open &&
+    ($('#shop [data-item][aria-pressed=true]')?.dataset.item || $('.passport')?.dataset.returnItem);
   const s = daily,
     profile = s?.profile;
   if (!profile) return;
@@ -590,7 +592,7 @@ function passport(page = 'player') {
         register ? 'login' : 'create',
         register ? 'Heb je al een account? Inloggen' : 'Nog geen account? Registreren',
       ) +
-      link('player', 'Terug');
+      (returnItem ? link('returnShop', 'Terug naar de winkel') : link('player', 'Terug'));
   } else {
     const intro =
       finished && samePlayer
@@ -601,7 +603,7 @@ function passport(page = 'player') {
     body =
       '<p>' +
       intro +
-      ' Bij inloggen neem je ook je collectie en druppels mee.' +
+      ' Maak een account aan of log in om vanaf je volgende vlucht druppels te verdienen. Je collectie en saldo gaan mee.' +
       '</p>' +
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
@@ -618,6 +620,8 @@ function passport(page = 'player') {
       body +
       '<p class="alert" role="status" id="accountStatus"></p></div>',
   );
+  if (returnItem) $('.passport').dataset.returnItem = returnItem;
+  modal.scrollTop = 0;
   const form = $('#signup');
   if (form) {
     form.onsubmit = (e) => {
@@ -646,6 +650,7 @@ async function account(action, fields) {
   const status = $('#accountStatus');
   const buttons = modal.querySelectorAll('button,input');
   const inResults = world.classList.contains('final');
+  const returnItem = $('.passport')?.dataset.returnItem;
   for (const b of buttons) b.disabled = true;
   status.textContent = action === 'legacyLogin' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
   try {
@@ -661,8 +666,11 @@ async function account(action, fields) {
       if (r.error) throw Error(r.error);
     }
     modal.close();
-    mode = 'daily';
+    const practiceResult = returnItem && inResults && mode === 'practice';
+    if (!practiceResult) mode = 'daily';
     await send(inResults ? 'refresh' : 'status');
+    if (practiceResult && daily) daily.profile = state.profile;
+    if (returnItem && state?.profile?.signedIn) await shop(null, returnItem);
     toast(
       action === 'logout'
         ? 'Uitgelogd.'
@@ -806,7 +814,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement. Log in om druppels te verdienen. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
@@ -830,7 +838,7 @@ async function board(yesterday = false, week = false) {
     $('#rows').innerHTML =
       '<div class="sub">' +
       (week
-        ? 'Vanaf ' + dateLabel(s.day) + ' · Som van de dagscores · 50 druppels voor plek 1'
+        ? 'Vanaf ' + dateLabel(s.day) + ' · Som van de dagscores · 50 druppels voor plek 1 met account'
         : dateLabel(s.day)) +
       '</div>' +
       (s.rows.length
@@ -901,6 +909,9 @@ document.addEventListener('click', (e) => {
     case 'board':
     case 'today':
       board();
+      break;
+    case 'returnShop':
+      shop(null, $('.passport').dataset.returnItem);
       break;
     case 'shop':
       if (button.classList.contains('stall')) {
