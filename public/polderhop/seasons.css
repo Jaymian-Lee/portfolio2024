@@ -128,7 +128,7 @@ dialog:has(.almanac) #close {
 }
 @media (max-height: 740px) {
   body:has(dialog[open] .almanac) #pilot {
-    translate: 0 -13vh;
+    transform: translateY(-13vh);
   }
   .season-link {
     min-height: 26px;
@@ -170,7 +170,7 @@ dialog:has(.almanac) #close {
 }
 @media (orientation: landscape) and (max-height: 500px) {
   body:has(dialog[open] .almanac) #pilot {
-    translate: -17vw -14vh;
+    transform: translate(-17vw, -14vh);
   }
   dialog[open]:has(.almanac) {
     width: min(53vw, 420px);
