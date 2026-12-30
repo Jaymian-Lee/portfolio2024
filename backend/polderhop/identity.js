@@ -128,6 +128,11 @@ async function identity(req, res, hintOnly = false) {
 }
 function relyingParty(req) {
   const origin = req.headers.origin;
+  // Only the credential prompt runs on www, where the original passkeys were created.
+  // The game issues the challenge and owns its session on the subdomain.
+  if (origin === 'https://polderhop.jaymian-lee.nl') {
+    return { origin, rpID: 'www.jaymian-lee.nl', promptOrigin: 'https://www.jaymian-lee.nl' };
+  }
   if (
     origin === 'https://www.jaymian-lee.nl' ||
     (process.env.NODE_ENV !== 'production' && /^http:\/\/localhost(:\d+)?$/.test(origin))
@@ -151,10 +156,11 @@ async function accountAction(req, res, user, body) {
   }
   if (account) return { error: 'Je bent al ingelogd. Vernieuw de pagina.' };
   const wa = require('@simplewebauthn/server');
-  const { origin, rpID } = rp;
-  const challengeKey = 'polderhop:challenge:' + device;
+  const { origin, rpID, promptOrigin } = rp;
+  const challengeKey = 'polderhop:challenge:' + (promptOrigin ? 'game:' : '') + device;
   if (body.action === 'begin') {
     const register = body.register === true;
+    if (register && promptOrigin) return failed;
     const name = register ? nickname(body.name) : '';
     if (register) {
       if (!name || /-\d{4}$/.test(name))
@@ -195,7 +201,7 @@ async function accountAction(req, res, user, body) {
   const common = {
     response,
     expectedChallenge: challenge,
-    expectedOrigin: origin,
+    expectedOrigin: promptOrigin || origin,
     expectedRPID: rpID,
     requireUserVerification: true,
   };

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="nl">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Passkey bevestigen | Polderhop</title>
+  <style>
+    body { font: 1.1rem/1.5 system-ui; padding: 2rem; background: #171528; color: white; }
+    a { color: #ffd166; }
+  </style>
+  <h1>Polderhop</h1>
+  <p>Bevestig je bestaande passkey op dit apparaat. Daarna ga je automatisch terug naar het spel.</p>
+  <a href="https://polderhop.jaymian-lee.nl/">Terug naar Polderhop</a>
+  <script type="module">
+    import { promptCredential } from './profile.js';
+    const game = 'https://polderhop.jaymian-lee.nl';
+    if (location.origin === 'https://www.jaymian-lee.nl' && window.opener) {
+      window.addEventListener('message', async function receive(event) {
+        if (event.origin !== game || event.source !== window.opener || event.data?.type !== 'passkey-options') return;
+        window.removeEventListener('message', receive);
+        const credential = await promptCredential(event.data.options).catch(() => null);
+        window.opener?.postMessage({ type: 'passkey-result', credential }, game);
+      });
+      window.opener.postMessage({ type: 'passkey-ready' }, game);
+    } else {
+      location.replace(game + '/');
+    }
+  </script>
+</html>

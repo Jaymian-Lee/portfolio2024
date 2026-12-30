@@ -59,7 +59,24 @@ kv.polderhopCommit = (key, old, next, finish,purse) => {
   return 1;
 };
 const handler = require('../backend/polderhop');
-const { guestName, profileKey } = require('../backend/polderhop/identity');
+const { accountAction, guestName, profileKey } = require('../backend/polderhop/identity');
+
+test('the game can prompt for existing www passkeys without registering new ones or sharing challenges', async () => {
+  const device = nonce();
+  const begin = (origin, register = false) => accountAction(
+    {headers: {origin}}, {}, {device}, {action: 'begin', register, name: 'TestPilot'},
+  );
+  const game = 'https://polderhop.jaymian-lee.nl';
+  const www = 'https://www.jaymian-lee.nl';
+  assert.ok((await begin(game, true)).error);
+  assert.ok((await begin('https://other.jaymian-lee.nl')).error);
+  const {options} = await begin(game);
+  assert.equal(options.rpId, 'www.jaymian-lee.nl');
+  assert.equal(options.userVerification, 'required');
+  const original = await begin(www);
+  assert.equal(JSON.parse(store.get('polderhop:challenge:game:' + device)).challenge, options.challenge);
+  assert.equal(JSON.parse(store.get('polderhop:challenge:' + device)).challenge, original.options.challenge);
+});
 
 function client() {
   const ph = nonce(),

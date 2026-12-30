@@ -1,6 +1,6 @@
 # Polderhop
 
-Play at `/polderhop/` via `POST /api/polderhop`. The app uses the portfolio's configured Redis connection. Include `polderhop:` in future migrations. Keep the persistent daily seed. The fixed Lua compare-and-set script uses GET, SET, EXPIRE, ZADD and HINCRBY. The aggregate reads need HGETALL, ZCARD, ZCOUNT and ZRANGE.
+Play at [Polderhop](https://polderhop.jaymian-lee.nl/) (locally at `/polderhop/`) via `POST /api/polderhop`. The app uses the portfolio's configured Redis connection. Include `polderhop:` in future migrations. Keep the persistent daily seed. The fixed Lua compare-and-set script uses GET, SET, EXPIRE, ZADD and HINCRBY. The aggregate reads need HGETALL, ZCARD, ZCOUNT and ZRANGE.
 
 ## Rules and privacy
 

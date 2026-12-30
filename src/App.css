@@ -53,3 +53,4 @@
 [data-project="polderhop"] .project-logo img {
   image-rendering: pixelated;
 }
+.project-meta .project-case-detail { color: inherit; text-decoration: underline; text-underline-offset: .2em; }

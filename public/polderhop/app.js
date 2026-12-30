@@ -735,9 +735,7 @@ function passport(page = 'player', linkEmail = '') {
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
       '<details class="legacy-passkey"><summary>Al eerder een passkey gemaakt?</summary>' +
-      (location.hostname === 'polderhop.jaymian-lee.nl'
-        ? '<a href="https://www.jaymian-lee.nl/polderhop/">Inloggen met je bestaande passkey op de oude website</a>'
-        : link('legacyLogin', 'Inloggen met bestaande passkey')) +
+      link('legacyLogin', 'Inloggen met bestaande passkey') +
       '</details>' +
       link('done', 'Gast blijven');
   }

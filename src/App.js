@@ -7,6 +7,7 @@ import Seo from './components/Seo';
 import { createItemListSchema, createPersonSchema, createProfessionalServiceSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from './data/seo';
 import { getProjectCasePath, getProjectCase } from './data/projectCases';
 import { getAlternateLocalePaths, getLanguageSwitchPath, getLocaleFromPathname, localizePath } from './utils/locale';
+import { projectLink } from './utils/projectLink';
 import './App.css';
 
 const projectData = [
@@ -343,7 +344,7 @@ function App() {
       createItemListSchema({
         name: isNl ? 'Projecten van Jaymian-Lee Reinartz' : 'Projects by Jaymian-Lee Reinartz',
         url: `${siteSeo.siteUrl}${canonicalPath}#projects`,
-        items: activeProjects.map(({ name, slug }) => ({ name, url: `${siteSeo.siteUrl}${localizePath(getProjectCasePath(slug), language)}` }))
+        items: activeProjects.map(({ name, slug }) => ({ name, url: new URL(projectLink(slug, language), siteSeo.siteUrl).href }))
       })
     ]
   }), [canonicalPath, homeSeo.description, homeSeo.title, isNl, language]);
@@ -455,7 +456,7 @@ function App() {
                 style={{ '--entry-index': index }}
               >
                 {project.slug ? (
-                  <Link className="project-visual" to={localizePath(getProjectCasePath(project.slug), language)} aria-label={`${isNl ? 'Bekijk' : 'View'} ${project.name}`}>
+                  <Link className="project-visual" to={projectLink(project.slug, language)} aria-label={project.slug === 'polderhop' ? getProjectCase(project.slug)[language].visit : `${isNl ? 'Bekijk' : 'View'} ${project.name}`}>
                     {project.image && <img className="project-shot" src={project.image} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />}
                     <span className="project-logo" aria-hidden="true">
                       {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
@@ -473,8 +474,15 @@ function App() {
                   </div>
                 )}
                 <div className="project-info">
-                  <div className="project-meta"><span>{(getProjectCase(project.slug)?.[language]?.label || project.type)}</span><span>{formatCasePeriod(project, isNl)}</span></div>
-                  <h3>{project.slug ? <Link to={localizePath(getProjectCasePath(project.slug), language)}>{project.displayName || project.name}</Link> : project.name}</h3>
+                  <div className="project-meta">
+                    {project.slug === 'polderhop' ? (
+                      <Link to={localizePath(getProjectCasePath(project.slug), language)} className="project-case-detail">
+                        {isNl ? 'Bekijk de case' : 'View case'}
+                      </Link>
+                    ) : <span>{getProjectCase(project.slug)?.[language]?.label || project.type}</span>}
+                    <span>{formatCasePeriod(project, isNl)}</span>
+                  </div>
+                  <h3>{project.slug ? <Link to={projectLink(project.slug, language)}>{project.displayName || project.name}</Link> : project.name}</h3>
                   <p className="project-summary">{getProjectCase(project.slug)?.[language]?.intro || project.summary}</p>
                   <div className="project-bottom">
                     <div className="project-tags">{project.tags.map((tag) => <span key={tag}>{tag}</span>)}</div>
@@ -520,7 +528,7 @@ function App() {
               {archivedProjects.map((project) => (
                 <li key={project.name}>
                   <span className="archive-mark"><AnimatedIcon name="archive" size={18} /></span>
-                  <span><Link to={localizePath(getProjectCasePath(project.slug), language)}><strong>{project.name}</strong></Link><small>{project.type}</small></span>
+                  <span><Link to={projectLink(project.slug, language)}><strong>{project.name}</strong></Link><small>{project.type}</small></span>
                   <em>{formatProjectTimeline(project.timeline, isNl)} · {isNl ? 'Gearchiveerd' : 'Archived'}</em>
                 </li>
               ))}

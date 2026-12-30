@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AnimatedIcon from '../components/AnimatedIcon';
 import FloatingUtilityBar from '../components/FloatingUtilityBar';
 import Seo from '../components/Seo';
-import { flightLink } from '../utils/polderhop';
+import { projectLink } from '../utils/projectLink';
 import NotFoundPage from './NotFoundPage';
 import { getProjectCase, getProjectCasePath, projectCases } from '../data/projectCases';
 import { createBreadcrumbSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from '../data/seo';
@@ -42,7 +42,7 @@ export default function ProjectCasePage() {
   const alternatePaths = getAlternateLocalePaths(canonicalPath);
   const pageUrl = `${siteSeo.siteUrl}${canonicalPath}`;
   const imageUrl = `${siteSeo.siteUrl}${project.image}`;
-  const visitHref = project.previewOnly ? '#case-gallery' : project.slug === 'polderhop' ? flightLink(language) : project.url;
+  const visitHref = project.previewOnly ? '#case-gallery' : project.slug === 'polderhop' ? projectLink(project.slug, language) : project.url;
   const visitLabel = project.previewOnly ? (isNl ? 'Bekijk projectbeelden' : 'View project images') : (content.visit || t.visit);
   const jsonLd = [
     createWebsiteSchema({ language: ['en', 'nl'] }),
@@ -211,7 +211,7 @@ export default function ProjectCasePage() {
             <div><p className="case-section-label">{String(4 + (content.sections?.length || 0)).padStart(2, '0')} / {t.related}</p><h2 id="case-related-title">{isNl ? 'Andere builds in beweging.' : 'Other builds in motion.'}</h2></div>
             <div className="case-related-list">
               {otherProjects.map((item) => (
-                <Link key={item.slug} to={localizePath(getProjectCasePath(item.slug), language)} className="case-related-link">
+                <Link key={item.slug} to={projectLink(item.slug, language)} className="case-related-link">
                   {item.logo ? <img src={item.logo} alt="" loading="lazy" /> : <span className="case-related-monogram" aria-hidden="true">{item.monogram || item.name.slice(0, 2)}</span>}
                   <span><strong>{item.name}</strong><small>{(item[language] || item.en).label}</small></span>
                   <AnimatedIcon name="arrow-right" size={18} />

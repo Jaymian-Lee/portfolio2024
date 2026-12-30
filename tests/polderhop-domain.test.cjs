@@ -9,6 +9,7 @@ const {createServer}=require('../deployment/server.cjs');
 test('Polderhop host serves the game, only its own API/assets, and preserves the portfolio',async t=>{
   const build=await fs.mkdtemp(path.join(os.tmpdir(),'polderhop-host-'));
   await fs.mkdir(path.join(build,'polderhop'));
+  await fs.writeFile(path.join(build,'polderhop/sitemap.xml'),'GAME SITEMAP');
   for(const [f,v] of Object.entries({'404.html':'NOT FOUND','index.html':'PORTFOLIO','polderhop/index.html':'POLDERHOP','polderhop/app.js':'game','polderhop/frog.svg':'frog'})) await fs.writeFile(path.join(build,f),v);
   const server=await createServer({build,dispatch:async(req,res)=>res.status(200).json({route:req.query.path})});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -21,6 +22,24 @@ test('Polderhop host serves the game, only its own API/assets, and preserves the
   assert.equal((await get('/polderhop/app.js')).body,'game');
   assert.equal((await get('/polderhop/frog.svg')).body,'frog');
   assert.equal((await get('/polderhop/?x=1')).headers.location,'/?x=1');
+  for (const host of ['www.jaymian-lee.nl', 'jaymian-lee.nl']) {
+    for (const url of ['/polderhop', '/polderhop/', '/polderhop/index.html', '/nl/polderhop/', '/Polderhop', '/polderhop//']) {
+      const response = await get(url + '?lab=en&via=a%2Fb', host);
+      assert.equal(response.status, 308);
+      assert.equal(response.headers.location, 'https://polderhop.jaymian-lee.nl/?lab=en&via=a%2Fb');
+      assert.equal(response.body, '');
+    }
+    assert.equal((await get('/polderhop/',host,'HEAD')).headers.location,'https://polderhop.jaymian-lee.nl/');
+    for (const doc of ['privacy', 'bronnen']) {
+      const path = '/polderhop/' + doc + '.html';
+      assert.equal((await get(path,host)).headers.location,'https://polderhop.jaymian-lee.nl'+path);
+    }
+  }
+  assert.equal((await get('/polderhop/index.html?lab=en')).headers.location,'/?lab=en');
+  assert.equal((await get('/polderhop/app.js','www.jaymian-lee.nl')).body,'game');
+  assert.equal((await get('/polderhop/','localhost')).body,'POLDERHOP');
+  assert.equal((await get('/sitemap.xml')).body,'GAME SITEMAP');
+  assert.match((await get('/robots.txt')).body,/Sitemap: https:\/\/polderhop\.jaymian-lee\.nl\/sitemap\.xml/);
   assert.equal((await get('/api/polderhop','polderhop.jaymian-lee.nl','POST')).body,'{"route":"polderhop"}');
   assert.equal((await get('/api/polderhop/account','polderhop.jaymian-lee.nl','POST')).body,'{"route":"polderhop/account"}');
   assert.equal((await get('/api?path=chat')).status,404);

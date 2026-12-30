@@ -1,4 +1,12 @@
 import { projectCases } from './data/projectCases';
+import { projectLink } from './utils/projectLink';
+
+test('Polderhop cards go straight to the game, other cards keep their localized case', () => {
+  expect(projectLink('polderhop', 'nl')).toBe('https://polderhop.jaymian-lee.nl/');
+  expect(projectLink('polderhop', 'en')).toBe('https://polderhop.jaymian-lee.nl/?lab=en');
+  expect(projectLink('corthex', 'nl')).toBe('/nl/projects/corthex');
+  expect(projectLink('corthex', 'en')).toBe('/projects/corthex');
+});
 
 test('all project slugs and bilingual case copy are complete', () => {
   expect(new Set(projectCases.map(project => project.slug)).size).toBe(projectCases.length);

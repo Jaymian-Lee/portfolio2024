@@ -113,21 +113,35 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
       const [pathname, search] = req.url.split(/\?(.*)/s, 2);
       const querySuffix = search === undefined ? '' : `?${search}`;
       const host = (req.headers.host || '').toLowerCase().replace(/:\d+$/, '');
+      const gameHost = host === 'polderhop.jaymian-lee.nl';
+      const portfolioHost = host === 'jaymian-lee.nl' || host === 'www.jaymian-lee.nl';
+      const read = req.method === 'GET' || req.method === 'HEAD';
+      if (read && (portfolioHost || gameHost)) {
+        // Canonicalize playable documents only. The portfolio also uses the pilot and balloon assets.
+        let route;
+        try { route = decodeURIComponent(pathname).replace(/\/{2,}/g, '/'); } catch { /* use 404 */ }
+        if (/^\/(?:nl\/)?polderhop(?:\/(?:index\.html)?)?$/i.test(route) ||
+            (gameHost && route === '/index.html')) {
+          res.statusCode = 308;
+          res.setHeader('Location', (gameHost ? '/' : 'https://polderhop.jaymian-lee.nl/') + querySuffix);
+          return res.end();
+        }
+        if (portfolioHost && /^\/polderhop\/(?:bronnen|privacy)\.html$/.test(route)) {
+          res.statusCode = 308;
+          res.setHeader('Location', 'https://polderhop.jaymian-lee.nl' + route + querySuffix);
+          return res.end();
+        }
+      }
       if (canonicalizeApex && host === 'jaymian-lee.nl') {
         res.statusCode = 307;
         res.setHeader('Location', `https://www.jaymian-lee.nl${pathname.startsWith('/') ? pathname : '/'}${querySuffix}`);
         return res.end();
       }
-      if (host === 'polderhop.jaymian-lee.nl') {
+      if (gameHost) {
         // Keep the game and its API on this origin, without serving unrelated portfolio APIs.
-        if (pathname === '/' && ['GET', 'HEAD'].includes(req.method)) {
-          const entry = await getFile(root, 'polderhop/index.html');
+        if (read && (pathname === '/' || pathname === '/sitemap.xml')) {
+          const entry = await getFile(root, pathname === '/' ? 'polderhop/index.html' : 'polderhop/sitemap.xml');
           return sendFile(req, res, entry || missing, entry ? 200 : 404);
-        }
-        if (['/polderhop', '/polderhop/'].includes(pathname) && ['GET', 'HEAD'].includes(req.method)) {
-          res.statusCode = 308;
-          res.setHeader('Location', '/' + querySuffix);
-          return res.end();
         }
         if (['/lab', '/lab/', '/nl/lab', '/nl/lab/'].includes(pathname) && ['GET', 'HEAD'].includes(req.method)) {
           res.statusCode = 307;
@@ -136,7 +150,7 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
         }
         if (!pathname.startsWith('/polderhop/') && !['/api/polderhop', '/api/polderhop/account'].includes(pathname)) {
           if (pathname === '/robots.txt' && ['GET', 'HEAD'].includes(req.method)) {
-            const body = 'User-agent: *\nAllow: /\nDisallow: /api/\n';
+            const body = 'User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://polderhop.jaymian-lee.nl/sitemap.xml\n';
             res.setHeader('Content-Type', 'text/plain; charset=utf-8');
             return res.end(req.method === 'HEAD' ? undefined : body);
           }
