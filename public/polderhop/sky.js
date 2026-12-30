@@ -50,8 +50,13 @@ export function panorama(canvas) {
   }
 
   // Multi-scale noise gives each bank of clouds a stepped, stippled edge.
-  function clouds(level, depth, color, shade, scale) {
-    const a = Float32Array.from({ length: 65536 }, random);
+  // Noise seeds are consumed in the original order so the skyline stays
+  // identical. The clouds themselves are above the initial viewport.
+  let cloudJob;
+  function* cloudsLayer(level, depth, color, shade, scale, initialSeed) {
+    const a = new Float32Array(65536);
+    let s = initialSeed;
+    for (let i = 0; i < a.length; i++) a[i] = (s = (s * 16807) % 2147483647) / 2147483647;
     const noise = (x, y) => {
       const i = (floor(x) + floor(y) * 256) & 65535;
       x -= floor(x);
@@ -63,10 +68,24 @@ export function panorama(canvas) {
         (a[(i + 256) & 65535] * (1 - x) + a[(i + 257) & 65535] * x) * y
       );
     };
+    const layer = document.createElement('canvas');
+    const spread = depth * h;
+    const origin = floor(top + level * h - spread * 1.25);
+    layer.width = w;
+    layer.height = Math.ceil(spread * 2.5) + 2;
+    const painter = layer.getContext('2d');
+    const pixels = painter.createImageData(w, layer.height);
+    const rgba = (hex) =>
+      hex
+        .slice(1)
+        .match(/../g)
+        .map((pair) => parseInt(pair, 16));
+    const light = rgba(color),
+      dark = rgba(shade);
     for (let x = 0; x < w; x++) {
+      if (x % 32 === 0) yield;
       const u = x / scale;
       const center = top + level * h + sin((x / h) * 4 + level * 3) * depth * h * 0.24;
-      const spread = depth * h;
       for (let y = -floor(spread); y <= spread; y++) {
         const v = 12 + (y / scale) * 2.7;
         const n =
@@ -76,13 +95,26 @@ export function panorama(canvas) {
           noise(u * 18, v * 18) * 0.05;
         const value = n - 0.41 - abs(y / spread) * 0.28 + ((x + y) % 2 === 0 ? 0.025 : -0.025);
         if (value <= 0) continue;
-        brush.globalAlpha = Math.min(0.94, Math.ceil(value * 16) * 0.16);
-        rect(x, center + y, 1, 1, value > 0.14 && y < spread * 0.3 ? shade : color);
+        const c = value > 0.14 && y < spread * 0.3 ? dark : light;
+        const k = 4 * ((round(center + y) - origin) * w + x);
+        pixels.data[k] = c[0];
+        pixels.data[k + 1] = c[1];
+        pixels.data[k + 2] = c[2];
+        pixels.data[k + 3] = c[3] * Math.min(0.94, Math.ceil(value * 16) * 0.16);
       }
     }
-    brush.globalAlpha = 1;
+    painter.putImageData(pixels, 0, 0);
+    sky.drawImage(layer, 0, origin);
   }
+  let cloudStride = 16807n;
+  for (let i = 0; i < 16; i++) cloudStride = (cloudStride * cloudStride) % 2147483647n;
   function heavens() {
+    const layers = [];
+    function clouds(...params) {
+      layers.push(cloudsLayer(...params, seed));
+      // Skip the layer's 65536 PRNG steps in logarithmic time.
+      seed = Number((BigInt(seed) * cloudStride) % 2147483647n);
+    }
     const g = sky.createLinearGradient(0, 0, 0, bank);
     for (const [p, c] of [
       [0, '#080919'],
@@ -167,6 +199,19 @@ export function panorama(canvas) {
       const y = bank - random() ** 2 * 0.21 * h;
       rect(random() * w, y, random() * h * 0.12, 1, pick(['#fff5c140', '#f38c7540']));
     }
+    // Preserve the original paint order. Leave room for keyboard, input and
+    // animation work between chunks, and discard obsolete resize jobs.
+    const job = (cloudJob = layers);
+    function drawClouds() {
+      if (job !== cloudJob) return;
+      const end = performance.now() + 4;
+      do {
+        if (job[0].next().done) job.shift();
+      } while (job.length && performance.now() < end);
+      if (job.length) setTimeout(drawClouds, 0);
+      else if (reduced.matches) paint(0);
+    }
+    setTimeout(drawClouds, 0);
   }
   function windmill(x, y, r, far) {
     const ink = far ? '#945668' : '#28243b',
@@ -312,8 +357,14 @@ export function panorama(canvas) {
     mirror = reflection.getContext('2d');
   function resize() {
     const pixel = Math.max(1.65, innerWidth / 760, Math.min(innerWidth / 310, innerHeight / 378));
-    w = canvas.width = round(innerWidth / pixel);
-    h = canvas.height = round(innerHeight / pixel);
+    const width = round(innerWidth / pixel),
+      height = round(innerHeight / pixel);
+    if (w === width && h === height) {
+      shop.layout(w, h, bank - top);
+      return;
+    }
+    w = canvas.width = width;
+    h = canvas.height = height;
     top = 4 * h;
     bank = top + round(h * 0.56);
     sun = round(w * 0.32);
@@ -362,12 +413,13 @@ export function panorama(canvas) {
     rect(boat - 5, y - 2, 14, 2, '#352438');
     rect(boat - 3, y, 10, 1, '#352438');
     if (y >= h) return;
-    mirror.drawImage(canvas, 0, 0);
-    for (let i = 1; i < h - y; i++) {
+    const depth = Math.min(h - y, Math.ceil(h * 0.36));
+    mirror.drawImage(canvas, 0, y - depth, w, depth, 0, 0, w, depth);
+    for (let i = 1; i < depth; i++) {
       const wiggle = sin(i * 4.85 + t * 1.2) + cos(i * 13 + t);
       const dx = round(wiggle * (0.6 + i * 0.041));
       ctx.globalAlpha = 0.6 * clamp(1 - i / (h * 0.32));
-      if (ctx.globalAlpha > 0.005) ctx.drawImage(reflection, 0, y - i, w, 1, dx, y + i, w, 1);
+      if (ctx.globalAlpha > 0.005) ctx.drawImage(reflection, 0, depth - i, w, 1, dx, y + i, w, 1);
       ctx.globalAlpha = clamp(1 - i / (h * 0.36)) * 0.88;
       if (wiggle > -0.76) {
         const width = (sin(i * 2.53) + 1.4) * h * 0.022;
@@ -498,7 +550,7 @@ export function panorama(canvas) {
   reduced.addEventListener('change', restart);
   return (progress, level) => {
     if (progress === 0 && document.querySelector('.stall')) shop.layout(w, h, bank - top);
-    if (progress === goal && !level && launch) return;
+    if (progress === goal && !level && (launch || (camera === goal && !reduced.matches))) return;
     launch = level >= 4 && !reduced.matches ? level : 0;
     from = camera;
     goal = progress;

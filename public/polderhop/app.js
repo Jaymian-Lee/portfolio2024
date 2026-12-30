@@ -24,7 +24,6 @@ const dateLabel = (day) =>
     })
     .replace('.', '');
 let sound = true,
-  ctx,
   state,
   daily,
   timer,
@@ -44,42 +43,66 @@ function icon() {
     '"/></svg>';
 }
 icon();
+// The first live AudioContext can synchronously wait for the output device.
+// Play short, locally synthesized effects through the asynchronous media pipeline.
+const clips = new Map();
 function effect(type, level = 0) {
-  if (!sound || !window.AudioContext) return;
-  try {
-    ctx ??= new AudioContext();
-    ctx.resume();
-    const o = ctx.createOscillator(),
-      gain = ctx.createGain(),
-      t = ctx.currentTime;
-    if (level >= 4) {
-      const samples = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-      const data = samples.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      const wind = ctx.createBufferSource(),
-        filter = ctx.createBiquadFilter(),
-        volume = ctx.createGain();
-      wind.buffer = samples;
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(170, t);
-      filter.frequency.exponentialRampToValueAtTime(2200, t + 0.45);
-      filter.frequency.exponentialRampToValueAtTime(250, t + 0.94);
-      volume.gain.setValueAtTime(0.001, t);
-      volume.gain.exponentialRampToValueAtTime(level * 0.035, t + 0.29);
-      volume.gain.exponentialRampToValueAtTime(0.001, t + 0.97);
-      wind.connect(filter).connect(volume).connect(ctx.destination);
-      wind.start(t);
+  if (!sound) return;
+  const key = (type || 'tap') + (level >= 4 ? level : '');
+  if (!clips.has(key)) clips.set(key, soundEffect(type, level));
+  const audio = clips.get(key);
+  if (!audio.paused) audio.currentTime = 0;
+  audio.play().catch(() => {});
+}
+function soundEffect(type, level) {
+  const rate = 22050,
+    wind = level >= 4,
+    jump = type === 'jump';
+  const size = Math.ceil(rate * (wind ? 0.98 : 0.26));
+  const buffer = new ArrayBuffer(44 + size * 2);
+  const bytes = new DataView(buffer);
+  // Mono PCM WAV, cached once per sound.
+  for (const [at, text] of [
+    [0, 'RIFF'],
+    [8, 'WAVEfmt '],
+    [36, 'data'],
+  ])
+    for (let i = 0; i < text.length; i++) bytes.setUint8(at + i, text.charCodeAt(i));
+  for (const [at, n] of [
+    [4, buffer.byteLength - 8],
+    [16, 16],
+    [24, rate],
+    [28, rate * 2],
+    [40, size * 2],
+  ])
+    bytes.setUint32(at, n, true);
+  for (const [at, n] of [
+    [20, 1],
+    [22, 1],
+    [32, 2],
+    [34, 16],
+  ])
+    bytes.setUint16(at, n, true);
+  const from = jump ? 210 : 490,
+    to = type === 'miss' ? 70 : jump ? 920 : 730;
+  let phase = 0,
+    noise = 0;
+  for (let i = 0; i < size; i++) {
+    const t = i / rate;
+    let v = 0;
+    if (t < 0.24) {
+      phase += (from * (to / from) ** Math.min(1, t / 0.15)) / rate;
+      const tone = Math.sin(phase * 2 * Math.PI);
+      v = (jump ? (2 * Math.asin(tone)) / Math.PI : tone) * 0.12 * (1 / 1200) ** (t / 0.24);
     }
-    o.type = type === 'jump' ? 'triangle' : 'sine';
-    o.frequency.setValueAtTime(type === 'jump' ? 210 : 490, t);
-    o.frequency.exponentialRampToValueAtTime(type === 'miss' ? 70 : type === 'jump' ? 920 : 730, t + 0.15);
-    gain.gain.setValueAtTime(0.12, t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    o.connect(gain);
-    gain.connect(ctx.destination);
-    o.start();
-    o.stop(t + 0.26);
-  } catch {}
+    if (wind) {
+      const shape = Math.max(0, Math.min(t / 0.4, (0.97 - t) / 0.57));
+      noise += (Math.random() * 2 - 1 - noise) * (0.05 + shape ** 3 * 0.43);
+      v += noise * shape ** 3 * level * 0.035;
+    }
+    bytes.setInt16(44 + i * 2, Math.round(v * 32767), true);
+  }
+  return new Audio(URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' })));
 }
 $('#sound').onclick = () => {
   sound = !sound;
@@ -96,12 +119,38 @@ function toast(text) {
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => (t.hidden = true), 3200);
 }
-async function api(action, extra = {}) {
+let catalog;
+const boards = new Map();
+let boardGeneration = 0;
+function resetBoards() {
+  boardGeneration++;
+  boards.clear();
+}
+// Deduplicate overlapping reads. Never reuse results after sign-in or a landing.
+function standings(yesterday = false, week = false) {
+  const key = Number(yesterday) + 2 * Number(week);
+  const existing = boards.get(key);
+  if (existing && performance.now() < existing.until) return existing.promise;
+  const generation = boardGeneration;
+  const promise = api('board', { yesterday, week }).catch((err) => {
+    if (generation === boardGeneration && boards.get(key)?.promise === promise) boards.delete(key);
+    throw err;
+  });
+  boards.set(key, { promise, until: performance.now() + 4000 });
+  return promise;
+}
+async function api(action, extra = {}, abort) {
+  // The catalogue is public and stable for this version. All purchases and
+  // equips still go to the server, which returns a fresh balance and inventory.
+  if (action === 'shop' && catalog && progress) return { catalog, progress };
   const r = await fetch('/api/polderhop', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Polderhop': '1' },
     body: JSON.stringify({ action, mode, ...extra }),
-    signal: AbortSignal.timeout(9000),
+    signal:
+      abort && AbortSignal.any
+        ? AbortSignal.any([abort, AbortSignal.timeout(9000)])
+        : AbortSignal.timeout(9000),
   });
   if (r.status === 401) {
     location.reload();
@@ -113,8 +162,12 @@ async function api(action, extra = {}) {
         ? 'Even rustig aan. Probeer het over een minuut.'
         : 'Geen verbinding. Probeer het opnieuw.',
     );
-  return r.json();
+  const response = await r.json();
+  if (response.catalog) catalog = response.catalog;
+  return response;
 }
+// Start the session while the first frame is built.
+const startup = api('status', { stock: true });
 const pilot = $('#pilot');
 const koos = $('#koos');
 let progress;
@@ -140,7 +193,7 @@ async function shop(gift, preview) {
   try {
     const s = await api('shop');
     if (version !== boardVersion || !modal.open || !$('#shop')) return;
-    updateProgress(s.progress);
+    if (s.progress !== progress) updateProgress(s.progress);
     store({
       root: $('#shop'),
       api,
@@ -267,10 +320,14 @@ function hud(s) {
   ${asking ? `<p class="sub">${q.sub}</p><div class="timing"><div class="meter"><i></i></div><strong id="clock"></strong></div>` : ''}</section>`;
 }
 const helpText = btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
+let previewRequest;
+const hints = new Map();
 let previewTimer,
   previewVersion = 0;
 function cancelPreview() {
   clearTimeout(previewTimer);
+  previewRequest?.abort();
+  previewRequest = null;
   previewVersion++;
   $('#suggestion')?.remove();
 }
@@ -279,34 +336,43 @@ function preview(input, turn) {
   const answer = input.value;
   if (answer.trim().length < 2) return;
   const version = previewVersion;
-  previewTimer = setTimeout(async () => {
-    if (!input.isConnected || version !== previewVersion) return;
-    try {
-      const s = await api('complete', { answer, turn });
-      const suggestion = s.feedback?.suggestion;
-      if (
-        !input.isConnected ||
-        version !== previewVersion ||
-        s.turn !== turn ||
-        answer !== input.value ||
-        !suggestion ||
-        suggestion.toLowerCase() === answer.trim().toLowerCase()
-      )
-        return;
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.id = 'suggestion';
-      item.textContent = suggestion;
-      item.setAttribute('aria-label', 'Vul aan met ' + suggestion);
-      item.onpointerdown = (e) => e.preventDefault();
-      item.onclick = () => feedback({ suggestion });
-      $('#message').replaceChildren(item);
-    } catch {
-      // A missed preview never disables submitting the actual answer.
-    }
-  }, 230);
+  previewTimer = setTimeout(
+    async () => {
+      if (!input.isConnected || version !== previewVersion) return;
+      try {
+        let suggestion = hints.get(answer);
+        if (!hints.has(answer)) {
+          const request = (previewRequest = new AbortController());
+          const s = await api('complete', { answer, turn, preview: true }, request.signal);
+          if (version !== previewVersion || s.turn !== turn) return;
+          suggestion = s.feedback?.suggestion;
+          if (hints.size < 100) hints.set(answer, suggestion);
+        }
+        if (
+          !input.isConnected ||
+          version !== previewVersion ||
+          answer !== input.value ||
+          !suggestion ||
+          suggestion.toLowerCase() === answer.trim().toLowerCase()
+        )
+          return;
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.id = 'suggestion';
+        item.textContent = suggestion;
+        item.setAttribute('aria-label', 'Vul aan met ' + suggestion);
+        item.onpointerdown = (e) => e.preventDefault();
+        item.onclick = () => feedback({ suggestion });
+        $('#message').replaceChildren(item);
+      } catch {
+        // A missed preview never disables submitting the actual answer.
+      }
+    },
+    hints.has(answer) ? 0 : 55,
+  );
 }
 function ask(s) {
+  hints.clear();
   react('ask');
   main.innerHTML =
     hud(s) +
@@ -347,7 +413,8 @@ function ask(s) {
   let warned = false;
   function tick() {
     const time = Math.max(0, deadline - performance.now());
-    $('#clock').textContent = Math.ceil(time / 1000) + ' s';
+    const nextClock = Math.ceil(time / 1000) + ' s';
+    if ($('#clock').textContent !== nextClock) $('#clock').textContent = nextClock;
     bar.style.transform = 'scaleX(' + time / 30000 + ')';
     if (time < 6500) {
       if (!warned) react('hurry', 1600);
@@ -417,7 +484,11 @@ function result(s) {
     </section>`;
   $('[data-action=next]').focus({ preventScroll: true });
 }
-function details(s, r, i) {
+function details(r, i) {
+  return `<details data-tier="${tier(r.points)}"><summary><span class="stop">${i + 1}</span><span class="reply"><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
+      <span class="badge">${symbol(r.points)} ${r.label}</span><b>+${r.points}</b></summary><article></article></details>`;
+}
+function answerDetails(s, r, i) {
   const d = s.report.breakdown[i],
     n = s.report.total;
   const pct = (count) => Math.round((count * 100) / n);
@@ -425,8 +496,7 @@ function details(s, r, i) {
     ? d.rows.filter((x) => x.count === d.rows[0].count).map((x) => escapeText(x.name))
     : [];
   return (
-    `<details data-tier="${tier(r.points)}"><summary><span class="stop">${i + 1}</span><span class="reply"><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
-      <span class="badge">${symbol(r.points)} ${r.label}</span><b>+${r.points}</b></summary><article><h4>` +
+    '<h4>' +
     r.title +
     '</h4><p>' +
     r.label +
@@ -474,8 +544,7 @@ function details(s, r, i) {
           .join('') +
         (n > d.correct ? '<div class="line"><span>Tijd om</span>' + (n - d.correct) + '×</div>' : '') +
         '</div>'
-      : '') +
-    '</article></details>'
+      : '')
   );
 }
 function chart(report, score) {
@@ -729,6 +798,7 @@ async function account(action, fields) {
       const r = await api(action);
       if (r.error) throw Error(r.error);
     }
+    resetBoards();
     const practiceResult = inResults && mode === 'practice' && !['logout', 'deleteProfile'].includes(action);
     // Bind any guest day flight before returning to the practice recap.
     if (practiceResult) daily = await api('status', { mode: 'daily' });
@@ -738,7 +808,11 @@ async function account(action, fields) {
     if (practiceResult && daily) daily.profile = state.profile;
     const linked = (practiceResult ? daily.progress?.linkedPoints : 0) || progress?.linkedPoints;
     if (returnItem && state?.profile?.signedIn) await shop(null, returnItem);
-    else if (['google', 'googleLink', 'passwordLogin', 'register'].includes(action) && daily?.profile?.chooseName) passport('pilotName');
+    else if (
+      ['google', 'googleLink', 'passwordLogin', 'register'].includes(action) &&
+      daily?.profile?.chooseName
+    )
+      passport('pilotName');
     else if (action === 'pilotName') passport('player');
     toast(
       action === 'logout'
@@ -774,10 +848,10 @@ function finish(s) {
       <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
       <div class="total">${s.score}<small>pt</small><span>${badge('balloon')}${alt(s)}</span></div>
       ${arrivalCard(progress, s.advances, !d)}
-      ${earnings(s.reward, progress, !d)}<div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
+      ${earnings(s.reward, progress, !d)}<div class="breakdown">${s.history.map(details).join('')}</div>
       <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
       <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
-      ${btn('home', 'Startscherm', 'plain')}
+      <div class="buttons">${btn('panorama', 'Uitzicht', 'plain')}${btn('home', 'Startscherm', 'plain')}</div>
     </section>
     <aside class="panel">
       ${playerButton(s.profile)}
@@ -789,9 +863,16 @@ function finish(s) {
       <div class="top">${top.length ? rankings(top) : d ? 'Nog geen scores geplaatst.' : 'Laden…'}</div>
       <div class="buttons">${btn('board', 'Klassement')}${d ? btn('refresh', 'Ververs') : btn('daily', daily?.phase === 'finish' ? 'Bekijk dagvlucht' : 'Dagvlucht', 'primary')}</div>
     </aside></div>`;
+  // Large leaderboards can contain thousands of answer bars. Materialize
+  // only the question the player opens, and reuse it on subsequent toggles.
+  main.querySelectorAll('.breakdown details').forEach((row, i) => {
+    row.querySelector('summary').addEventListener('click', () => {
+      row.querySelector('article').innerHTML = answerDetails(s, s.history[i], i);
+    }, { once: true });
+  });
   if (!d) {
     const target = $('.top');
-    api('board')
+    standings()
       .then((b) => (target.innerHTML = rankings(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.'))
       .catch(() => (target.textContent = 'Laden mislukt.'));
   }
@@ -799,15 +880,27 @@ function finish(s) {
   offerProfile(s);
   if (s.feedback?.error) toast(s.feedback.error);
 }
-async function send(action, extra = {}) {
+let queuedMode;
+async function send(action, extra = {}, initial = null) {
   if (busy) return;
   cancelPreview();
   busy = true;
   const prev = state;
   const form = $('.ask');
+  const pending =
+    action === 'start'
+      ? $('[data-action=' + mode + ']')
+      : action === 'next'
+        ? $('[data-action=next]')
+        : action === 'answer'
+          ? form?.querySelector('button')
+          : null;
+  pending?.setAttribute('aria-busy', 'true');
   const t = performance.now();
   try {
-    const s = await api(action === 'refresh' ? 'status' : action, { turn: prev?.turn, ...extra });
+    const s = await (initial ||
+      api(action === 'refresh' ? 'status' : action, { turn: prev?.turn, ...extra }));
+    if (s.day !== prev?.day || (mode === 'daily' && s.phase === 'finish')) resetBoards();
     state = s;
     if (s.progress) {
       progress = s.progress;
@@ -846,6 +939,13 @@ async function send(action, extra = {}) {
     toast(err.name === 'Error' ? err.message : 'Verbinding kwijt. Probeer het opnieuw.');
   } finally {
     busy = false;
+    pending?.removeAttribute('aria-busy');
+    if (initial && queuedMode) {
+      main.querySelector('[aria-busy]')?.removeAttribute('aria-busy');
+      mode = queuedMode;
+      queuedMode = null;
+      send('start', { reset: mode === 'practice' });
+    }
   }
 }
 function dialog(title, content) {
@@ -913,7 +1013,7 @@ async function board(yesterday = false, week = false) {
     '[data-action=' + (week ? (yesterday ? 'lastweek' : 'week') : yesterday ? 'yesterday' : 'today') + ']',
   ).setAttribute('aria-pressed', 'true');
   try {
-    const s = await api('board', { yesterday, week });
+    const s = await standings(yesterday, week);
     if (version !== boardVersion || !$('#rows')) return;
     $('#rows').innerHTML =
       '<div class="sub">' +
@@ -960,7 +1060,14 @@ async function share() {
 }
 document.addEventListener('click', (e) => {
   const button = e.target.closest('[data-action]');
-  if (!button || busy) return;
+  if (!button) return;
+  if (busy) {
+    if (!state && !queuedMode && ['daily', 'practice'].includes(button.dataset.action)) {
+      queuedMode = button.dataset.action;
+      button.setAttribute('aria-busy', 'true');
+    }
+    return;
+  }
   switch (button.dataset.action) {
     case 'home':
       modal.close();
@@ -976,8 +1083,14 @@ document.addEventListener('click', (e) => {
       send('start', { reset: true });
       break;
     case 'next':
-      if (state.phase === 'finish') arrive(state);
-      else send('next');
+      if (state.phase === 'finish') {
+        world.className = 'final';
+        finish(state);
+        window.scrollTo(0, 0);
+      } else send('next');
+      break;
+    case 'panorama':
+      arrive(state);
       break;
     case 'refresh':
       send('refresh');
@@ -1032,7 +1145,7 @@ document.addEventListener('click', (e) => {
   }
 });
 home();
-send('status');
+send('status', {}, startup);
 setInterval(() => {
   if (
     !world.className &&

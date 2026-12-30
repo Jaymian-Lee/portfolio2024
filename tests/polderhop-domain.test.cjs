@@ -31,3 +31,31 @@ test('Polderhop host serves the game, only its own API/assets, and preserves the
   assert.equal((await get('/api/health','www.jaymian-lee.nl')).status,200);
   assert.equal((await get('/','polderhop.jaymian-lee.nl','HEAD')).body,'');
 });
+
+test('Polderhop versioned builds negotiate compression and immutable caching only for hashed assets', async t=>{
+  const build=await fs.mkdtemp(path.join(os.tmpdir(),'polderhop-bundle-'));
+  await fs.mkdir(path.join(build,'polderhop'));
+  const asset='polderhop/game-1234567890abcdef.js';
+  for(const [name,value] of Object.entries({'404.html':'NOT FOUND','polderhop/index.html':'home',[asset]:'plain',[asset+'.br']:'compressed'}))
+    await fs.writeFile(path.join(build,name),value);
+  const server=await createServer({build,dispatch:()=>{}});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{server.close();await fs.rm(build,{recursive:true,force:true})});
+  function read(url,encoding,extra={}){
+    return new Promise((resolve,reject)=>{
+      http.get({hostname:'127.0.0.1',port:server.address().port,path:url,headers:{Host:'polderhop.jaymian-lee.nl','Accept-Encoding':encoding,...extra}},res=>{
+        let body='';res.on('data',x=>body+=x);res.on('end',()=>resolve({body,headers:res.headers,status:res.statusCode}));
+      }).on('error',reject);
+    });
+  }
+  const br=await read('/'+asset,'gzip, br');
+  assert.equal(br.body,'compressed');
+  assert.equal(br.headers['content-encoding'],'br');
+  assert.equal(br.headers.vary,'Accept-Encoding');
+  assert.match(br.headers['content-type'],/javascript/);
+  assert.match(br.headers['cache-control'],/immutable/);
+  assert.equal((await read('/'+asset,'br;q=0, gzip')).body,'plain');
+  assert.equal((await read('/'+asset,'br',{Range:'bytes=0-1'})).body,'pl');
+  assert.equal((await read('/'+asset,'br',{'If-None-Match':br.headers.etag})).status,304);
+  assert.doesNotMatch((await read('/','br')).headers['cache-control'],/immutable/);
+});

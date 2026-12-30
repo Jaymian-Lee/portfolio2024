@@ -109,13 +109,19 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   t.mock.method(Date, 'now', () => Date.parse('2027-01-03T13:00:00Z'));
   const a = client(),
     b = client();
-  const { profile } = await a.send('status');
+  const { profile, catalog } = await a.send('status',{stock:true});
+  assert.equal(catalog.length,29);
+  assert.equal((await a.send('status')).catalog,undefined);
   assert.equal(profile.signedIn, false);
   assert.equal((await a.send('board')).rows.length, 0);
   async function fly(mode) {
     let view = await a.send('start', { mode,reset:mode==='practice' });
     for (let i = 0; i < 7; i++) {
       const q = questions.find((q) => q.title === view.question.title);
+      const before = [...store.entries()];
+      const hint = await a.send('complete',{mode,turn:view.turn,preview:true,answer:q.example});
+      assert.deepEqual(hint,{turn:view.turn,feedback:{suggestion:q.example}});
+      assert.deepEqual([...store.entries()],before);
       view = await a.send('answer', { mode, turn: view.turn, answer: q.example, name: 'Spoof' });
       if (i !== 6) view = await a.send('next', { mode, turn: view.turn });
     }

@@ -97,7 +97,7 @@ function setCookie(res, name, value, age) {
     (process.env.NODE_ENV === 'production' ? '; Secure' : '');
   res.setHeader('Set-Cookie', [...(res.getHeader('Set-Cookie') || []), entry]);
 }
-async function identity(req, res) {
+async function identity(req, res, hintOnly = false) {
   let id = cookie(req, 'ph');
   if (!id) {
     id = nonce();
@@ -105,15 +105,16 @@ async function identity(req, res) {
   }
   const device = hash(id);
   if (passwordAuth.enabled() && passwordAuth.hasSession(req)) {
-    const session = await passwordAuth.resolveSession(req, res);
+    const session = await passwordAuth.resolveSession(req, res, hintOnly);
     if (!session) throw Object.assign(Error('session expired'), { status: 401 });
     const account = passwordAuth.playerId(session.user.id);
+    if (hintOnly) return { device, account, provider: 'supabase' };
     // Never use Google's full name, picture or email as a public leaderboard identity.
     const chosen = session.user.username;
     const name = chosen || guestName(account, 'pilot');
     // A claimed name already has its profile written in the same Redis transaction.
     // A concurrent request without a name must never overwrite that profile.
-    await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'}), 'NX']);
+    if (!chosen) await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'}), 'NX']);
     return { device, account, name, provider: 'supabase', chooseName: !chosen };
   }
   const token = cookie(req, 'ph_session');

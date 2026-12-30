@@ -52,12 +52,13 @@ async function leaderboard(day, all, player, labels = namesFor) {
     ['ZRANGE', all, '0', '19', 'REV', 'WITHSCORES'],
     ['ZSCORE', all, player],
   ]);
-  const rows = await ranked(day, raw, player, labels);
-  if (mine != null && !rows.some((r) => r.me)) {
-    const [ahead] = await kvPipeline([['ZCOUNT', all, '(' + mine, '+inf']]);
-    const [name] = await labels(day, [player]);
-    rows.push({ place: Number(ahead) + 1, name, score: Number(mine), me: true });
-  }
+  const tail = mine != null && !raw.includes(player);
+  const [rows, count, fallback] = await Promise.all([
+    ranked(day, raw, player, labels),
+    tail ? kvPipeline([['ZCOUNT', all, '(' + mine, '+inf']]) : null,
+    tail ? labels(day, [player]) : null,
+  ]);
+  if (tail) rows.push({ place: Number(count[0]) + 1, name: fallback[0], score: Number(mine), me: true });
   return { day, rows };
 }
 // Bind only a started flight. Looking at the board on another device must
@@ -84,7 +85,7 @@ async function dailyPlayer(prefix, user, action) {
   ]);
   return bound;
 }
-async function run(user, body, now) {
+async function run(user, body, now, hintOnly) {
   let day = dayKey(now);
   if (body.action === 'collect') return inventory(user, day, body);
   if (body.action === 'shop' || body.action === 'wear') {
@@ -103,13 +104,19 @@ async function run(user, body, now) {
     mode === 'daily' || body.action === 'board' ? await dailyPlayer(prefix, user, body.action) : user.device;
   if (body.action === 'board') return leaderboard(day, prefix + 'all', player);
   const key = prefix + mode + ':' + player;
-  const salt = body.action === 'start' ? await getSeed() : '';
+  const [firstRead, salt] = await Promise.all([
+    kvCommand(['GET', key]),
+    body.action === 'start' ? getSeed() : '',
+  ]);
   for (let i = 0; i < 3; i++) {
-    const raw = await kvCommand(['GET', key]);
+    const raw = i === 0 ? firstRead : await kvCommand(['GET', key]);
     const previous = raw && JSON.parse(raw);
     if (previous?.authOwner && previous.authOwner !== user.account)
       throw Object.assign(Error('account required'), { status: 401 });
     const { view, g, changed, completed } = advance(previous, body, day, salt, mode, player, now);
+    // Background hints never commit a landing, reserve a reward or return
+    // earlier answers. Explicit Tab, submit and expiry use the regular path.
+    if (hintOnly) return { turn: view.turn, feedback: view.feedback };
     const claim =
       mode === 'daily' &&
       user.account &&
@@ -145,12 +152,13 @@ async function run(user, body, now) {
       view.advances = purse.advances;
     } else if (body.action === 'status' || body.action === 'start' || view.phase === 'finish')
       view.progress = (await inventory(user, day)).progress;
+    if (body.action === 'status' && body.stock === true) view.catalog = catalog;
     const signedIn = Boolean(user.account);
     view.profile = {
       signedIn,
       name: user.name || guestName(user.device, day),
       ...(signedIn ? { provider: user.provider } : {}),
-      ...(user.chooseName ? {chooseName:true} : {}),
+      ...(user.chooseName ? { chooseName: true } : {}),
     };
     if (view.phase === 'finish') {
       view.reward = g.reward;
@@ -213,9 +221,10 @@ module.exports = async function polderhop(req, res) {
   )
     return res.status(400).json({ error: 'action' });
   try {
-    const user = await identity(req, res);
+    const hintOnly = body.action === 'complete' && body.preview === true;
+    const user = await identity(req, res, hintOnly);
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
-    return res.status(200).json(await run(user, body, now));
+    return res.status(200).json(await run(user, body, now, hintOnly));
   } catch (error) {
     if (error.status === 401) {
       const current = res.getHeader('Set-Cookie');

@@ -84,13 +84,16 @@ async function refresh(token) {
   }
   return refreshes.get(key);
 }
-async function resolveSession(req, res) {
+async function resolveSession(req, res, hintOnly = false) {
+  // A hint needs a verified identity, never the displayed name. Still check
+  // with GoTrue on every request, including revocation and expiry.
+  const readProfile = hintOnly ? profile : verifiedProfile;
   const c = cookies(req);
   if (!hasSession(req)) return null;
   if (c[ACCESS]) {
     const result = await auth('/user', undefined, c[ACCESS]);
     if (result.ok) {
-      const u = await verifiedProfile(result.data);
+      const u = await readProfile(result.data);
       if (!u) throw Error('identity');
       return { user: u, access: c[ACCESS] };
     }
@@ -99,7 +102,7 @@ async function resolveSession(req, res) {
   if (c[REFRESH]) {
     const result = await refresh(c[REFRESH]);
     if (result.ok) {
-      const u = await verifiedProfile(result.data.user);
+      const u = await readProfile(result.data.user);
       if (!u) throw Error('identity');
       setSession(res, result.data);
       return { user: u, access: result.data.access_token };

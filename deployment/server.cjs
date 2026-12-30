@@ -72,7 +72,7 @@ function sendFile(req, res, entry, status) {
   const { file, info } = entry;
   const tag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
   res.statusCode = status;
-  res.setHeader('Content-Type', mime[path.extname(file).toLowerCase()] || 'application/octet-stream');
+  res.setHeader('Content-Type', mime[entry.originalType || path.extname(file).toLowerCase()] || 'application/octet-stream');
   res.setHeader('ETag', tag);
   res.setHeader('Last-Modified', info.mtime.toUTCString());
   res.setHeader('Accept-Ranges', 'bytes');
@@ -182,7 +182,22 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
           !relative.split('/').some(part => part.startsWith('.')))) {
         const exact = relative && !relative.endsWith('/') ? await getFile(root, relative) : null;
         const entry = exact || await getFile(root, path.join(relative, 'index.html'));
-        if (entry && ['GET', 'HEAD'].includes(req.method)) return sendFile(req, res, entry, 200);
+        if (entry && ['GET','HEAD'].includes(req.method)) {
+          if (/^polderhop\/game-[a-f0-9]{16}\.(js|css)$/.test(relative)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('Vary', 'Accept-Encoding');
+            const br = (req.headers['accept-encoding'] || '').split(',').some(token =>
+              /^br(?:\s*;\s*q=(?:1(?:\.0+)?|0?\.\d*[1-9]\d*))?$/i.test(token.trim()));
+            if (br && !req.headers.range) {
+              const encoded = await getFile(root, relative + '.br');
+              if (encoded) {
+                res.setHeader('Content-Encoding', 'br');
+                return sendFile(req,res,{...encoded,originalType:path.extname(relative)},200);
+              }
+            }
+          }
+          return sendFile(req, res, entry, 200);
+        }
       }
       return sendFile(req, res, missing, 404);
     } catch (error) {
@@ -200,4 +215,3 @@ if (require.main === module) {
   createServer().then(server => server.listen(Number(process.env.PORT || 3000), '0.0.0.0'))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }
-

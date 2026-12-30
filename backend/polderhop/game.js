@@ -77,7 +77,14 @@ function prepareSearch(q) {
     }
   }
   for (const [key, v] of variants) if (v) q.search.set(key, v);
-  q.completions = [...q.search].sort((a, b) => a[1].tier - b[1].tier);
+  // Group by the first two letters without changing tie order or exposing
+  // any answers to the client. Most keystrokes now examine a single bucket.
+  q.completions = new Map();
+  for (const entry of [...q.search].sort((a, b) => a[1].tier - b[1].tier)) {
+    const bucket = entry[0].slice(0, 2);
+    if (!q.completions.has(bucket)) q.completions.set(bucket, []);
+    q.completions.get(bucket).push(entry);
+  }
 }
 const schedules = new Map();
 function route(day, seed, practice = '') {
@@ -148,8 +155,8 @@ function suggest(q, key) {
   if (key.length < 2) return;
   prepareSearch(q);
   if (q.search.has(key)) return q.search.get(key).name;
-  const prefix = q.completions.find(([k]) => k.startsWith(key))?.[1].name;
-  if (prefix) return prefix;
+  const prefix = q.completions.get(key.slice(0, 2))?.find(([k]) => k.startsWith(key))?.[1].name;
+  if (prefix || key.length === 2) return prefix;
   let near;
   const limit = key.length >= 10 ? 3 : key.length >= 6 ? 2 : key.length >= 3 ? 1 : 0;
   let min = limit + 1;
@@ -276,16 +283,31 @@ function advance(old, body, day, seed, mode, player, now) {
 }
 function report(g, counts = {}, total = 0, lower = 0, best = 0) {
   const scale = scaleFor(g);
+  // Only process answers actually given. A practice round has no distribution.
+  const answers = g.history.map(() => []);
+  for (const [key, value] of Object.entries(counts)) {
+    const pair = /^(\d+)-(\d+)$/.exec(key);
+    if (!pair) continue;
+    const i = Number(pair[1]);
+    if (i >= answers.length) continue;
+    const entry = questions[g.ids[i]].byId.get(Number(pair[2]));
+    if (entry && Number(value))
+      answers[i].push({ name: entry.name, points: scale[entry.tier], count: Number(value) });
+  }
   const breakdown = g.history.map((r, i) => {
     const q = questions[g.ids[i]];
-    const rows = [];
-    for (const entry of q.byId.values()) {
-      const count = Number(counts[i + '-' + entry.id] || 0);
-      if (count) rows.push({ name: entry.name, points: scale[entry.tier], count });
-    }
+    const rows = answers[i];
     rows.sort((a, b) => a.count - b.count || b.points - a.points || a.name.localeCompare(b.name, 'nl'));
     const correct = rows.reduce((n, r) => n + r.count, 0);
-    const example = [...q.byId.values()].find((a) => a.tier === 6 && a.id !== r.choice)?.name || q.example;
+    let example = q.example;
+    if (q.byId.get(r.choice)?.name === example) {
+      for (const entry of q.byId.values()) {
+        if (entry.tier === 6 && entry.id !== r.choice) {
+          example = entry.name;
+          break;
+        }
+      }
+    }
     return { example, rows, correct, mine: Number(counts[i + '-' + r.choice]) || 0 };
   });
   return {

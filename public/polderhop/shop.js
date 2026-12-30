@@ -35,7 +35,15 @@ export function earnings(reward, p, practice = false) {
       : '';
   return `<button class="loot${gift ? ' gift' : ''}" data-action="shop">${drop}<span>${earned ? '+' + drops(earned) : drops(p.coins)}<small>${note || (earned ? 'Je hebt nu ' + drops(p.coins) : 'Bekijk je collectie')}</small></span><strong>Winkel ›</strong></button>`;
 }
+const thumbnails = new Map();
 function thumbnail(canvas, item) {
+  const saved=thumbnails.get(item.id);
+  if (saved) {
+    canvas.width=saved.width;
+    canvas.height=saved.height;
+    canvas.getContext('2d').drawImage(saved,0,0);
+    return;
+  }
   const source = document.createElement('canvas');
   source.width = 64;
   source.height = 80;
@@ -45,6 +53,11 @@ function thumbnail(canvas, item) {
   canvas.width = w;
   canvas.height = h;
   canvas.getContext('2d').drawImage(source, x, y, w, h, 0, 0, w, h);
+  const cached = document.createElement('canvas');
+  cached.width=w;
+  cached.height=h;
+  cached.getContext('2d').drawImage(canvas,0,0);
+  thumbnails.set(item.id,cached);
 }
 export function store({ root, api, update, effect, catalog, progress, gift, preview }) {
   const $ = (s) => root.querySelector(s);
@@ -107,7 +120,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
       last = now;
       draw(now);
     }
-    frame = requestAnimationFrame(tick);
+    if (!reduced.matches) frame = requestAnimationFrame(tick);
   }
   function play(type) {
     pose = type;
@@ -207,6 +220,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
     if (!button.matches('.take')) return;
     saving = true;
     button.disabled = true;
+    $('.shopmsg').textContent = 'Opslaan…';
     try {
       const result = await api('wear', { item: item.id, buy: !progress.owned.includes(item.id) });
       progress = result.progress;
