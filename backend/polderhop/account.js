@@ -2,6 +2,7 @@
 
 const { createHash, randomBytes } = require('node:crypto');
 const kv = require('../kv');
+const names = require('./names');
 const GOOGLE_ID = '1019860710898-6883m2t8e61mf29pc6co5goqktbeotd9.apps.googleusercontent.com';
 const CHALLENGE = 'ph_google', LINK = 'ph_google_link';
 const googleKey = (kind, token) => 'polderhop:google:' + kind + ':' + digest(token);
@@ -51,6 +52,12 @@ function profile(u) {
   const name = u.user_metadata?.username;
   return { id: u.id, username: typeof name === 'string' && usernamePattern.test(name) ? name : null, email: u.email };
 }
+async function verifiedProfile(u) {
+  const p = profile(u);
+  if (!p) return null;
+  p.username = await names.chosen(p.id);
+  return p;
+}
 function publicProfile(u) {
   return u ? { username: u.username, email: u.email } : null;
 }
@@ -83,7 +90,7 @@ async function resolveSession(req, res) {
   if (c[ACCESS]) {
     const result = await auth('/user', undefined, c[ACCESS]);
     if (result.ok) {
-      const u = profile(result.data);
+      const u = await verifiedProfile(result.data);
       if (!u) throw Error('identity');
       return { user: u, access: c[ACCESS] };
     }
@@ -92,7 +99,7 @@ async function resolveSession(req, res) {
   if (c[REFRESH]) {
     const result = await refresh(c[REFRESH]);
     if (result.ok) {
-      const u = profile(result.data.user);
+      const u = await verifiedProfile(result.data.user);
       if (!u) throw Error('identity');
       setSession(res, result.data);
       return { user: u, access: result.data.access_token };
@@ -160,7 +167,7 @@ async function google(req, res, body) {
   }
   setSession(res, result.data);
   appendCookie(res, 'ph_session', '', 0);
-  return res.status(200).json({user:publicProfile(u)});
+  return res.status(200).json({user:publicProfile(await verifiedProfile(result.data.user))});
 }
 
 async function account(req, res) {
@@ -176,11 +183,11 @@ async function account(req, res) {
     if (body.action === 'googleStart' || body.action === 'google') return await google(req,res,body);
     if (body.action === 'pilotName') {
       const session = await resolveSession(req,res);
-      if (!session || session.user.username) return res.status(403).json({error:'Log opnieuw in.'});
-      const name = typeof body.username === 'string' ? body.username.trim().normalize('NFC') : '';
-      if (!usernamePattern.test(name)) return res.status(400).json({error:'Kies 2–18 tekens. Begin en eindig met een letter of cijfer.'});
-      const key = 'polderhop:pilotname:' + module.exports.playerId(session.user.id);
-      if (!await kv.kvCommand(['SET',key,name,'NX'])) return res.status(409).json({error:'Je hebt al een spelersnaam. Vernieuw de pagina.'});
+      if (!session) return res.status(403).json({error:'Log opnieuw in.'});
+      if (session.user.username) return res.status(409).json({error:'Je hebt al een spelersnaam. Vernieuw de pagina.'});
+      const name = names.nameInput(body.username);
+      if (!names.allowed(name)) return res.status(400).json({error:'Kies 2–18 tekens. Begin en eindig met een letter of cijfer, zonder gastnummer.'});
+      if (!await names.claim(session.user.id,name)) return res.status(409).json({error:names.unavailable});
       return res.status(200).json({ok:true});
     }
     if (body.action === 'status') {
@@ -202,18 +209,21 @@ async function account(req, res) {
     }
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
-    const username = typeof body.username === 'string' ? body.username.trim().normalize('NFC') : '';
+    const username = names.nameInput(body.username);
     const registering = body.action === 'register';
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || Buffer.byteLength(password, 'utf8') > 72 ||
-        password.length < (registering ? 10 : 1) || (registering && !usernamePattern.test(username)))
+        password.length < (registering ? 10 : 1) || (registering && !names.allowed(username)))
       return res.status(400).json({ error: registering ? 'Kies een gebruikersnaam van 2–18 tekens, een geldig e-mailadres en een wachtwoord van minimaal 10 tekens.' : 'Vul je e-mailadres en wachtwoord in.' });
     const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
     if (!limit('ip:' + digest(String(ip)), 35) || !limit('email:' + digest(email), 12))
       return res.status(429).json({ error: 'Even rustig aan. Probeer het over tien minuten.' });
+    const reservation = registering ? await names.reserve(username) : null;
+    if (registering && !reservation) return res.status(409).json({error:names.unavailable});
     const result = registering
       ? await auth('/signup', { email, password, data: { username } })
       : await auth('/token?grant_type=password', { email, password });
     if (!result.ok || !result.data?.access_token || !result.data?.refresh_token) {
+      if (reservation && !result.ok && result.status < 500) await names.release(username,reservation);
       return res.status(result.status >= 500 ? 503 : result.status === 429 ? 429 : 400).json({
         error: result.status === 429 ? 'Even rustig aan. Probeer het later opnieuw.' : registering
           ? 'Registreren lukt niet. Probeer in te loggen of gebruik een ander e-mailadres.'
@@ -222,6 +232,10 @@ async function account(req, res) {
     }
     const u = profile(result.data.user);
     if (!u) throw Error('identity');
+    if (registering && !await names.claim(u.id,username,reservation)) {
+      await auth('/logout?scope=local',{},result.data.access_token);
+      return res.status(409).json({error:names.unavailable});
+    }
     if (body.action === 'googleLink') {
       const proof = cookies(req)[LINK];
       appendCookie(res, LINK, '', 0);
@@ -233,7 +247,7 @@ async function account(req, res) {
     }
     setSession(res, result.data);
     appendCookie(res, 'ph_session', '', 0);
-    return res.status(200).json({ user: publicProfile(u) });
+    return res.status(200).json({ user: publicProfile(await verifiedProfile(result.data.user)) });
   } catch {
     return res.status(503).json({ error: 'Accounts zijn tijdelijk niet beschikbaar. Probeer het opnieuw.' });
   }
@@ -241,5 +255,5 @@ async function account(req, res) {
 module.exports = account;
 module.exports.resolveSession = resolveSession;
 module.exports.hasSession = hasSession;
-module.exports.playerId = id => digest('polderhop-account:' + id);
+module.exports.playerId = names.playerId;
 module.exports.enabled = enabled;

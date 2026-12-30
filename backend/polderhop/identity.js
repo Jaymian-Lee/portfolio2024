@@ -5,7 +5,7 @@ const { nonce, nickname } = require('./game');
 const { kvCommand, polderhopProfile } = require('../kv');
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
-const nameKey = (name) => hash(name.normalize('NFKC').toLowerCase());
+const { nameKey } = require('./names');
 const profileKey = (id) => 'polderhop:profile:' + id;
 const first = [
   'Polder',
@@ -109,12 +109,11 @@ async function identity(req, res) {
     if (!session) throw Object.assign(Error('session expired'), { status: 401 });
     const account = passwordAuth.playerId(session.user.id);
     // Never use Google's full name, picture or email as a public leaderboard identity.
-    const chosen = session.user.username || await kvCommand(['GET', 'polderhop:pilotname:' + account]);
+    const chosen = session.user.username;
     const name = chosen || guestName(account, 'pilot');
-    const raw = await kvCommand(['GET', profileKey(account)]);
-    if (!raw || JSON.parse(raw).name !== name) {
-      await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'})]);
-    }
+    // A claimed name already has its profile written in the same Redis transaction.
+    // A concurrent request without a name must never overwrite that profile.
+    await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'}), 'NX']);
     return { device, account, name, provider: 'supabase', chooseName: !chosen };
   }
   const token = cookie(req, 'ph_session');

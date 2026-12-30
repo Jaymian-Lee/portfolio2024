@@ -125,6 +125,7 @@ module.exports.polderhopCommit=polderhopCommit;
 // Reserve the display name and update the passkey counter in the same transaction.
 const profileCommit = `
 if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end
+if ARGV[1] ~= '' and redis.call('GET',KEYS[2]) ~= KEYS[1] then return 0 end
 if ARGV[2] == '' then
  redis.call('DEL',KEYS[1],KEYS[2],KEYS[3])
 else
@@ -136,6 +137,35 @@ return 1`;
 module.exports.polderhopProfile = async (id,name,previous,next)=>{
  if(![id,name].every(v=>/^[a-f0-9]{64}$/.test(v)))throw Error('KV_INVALID_COMMAND');
  const args=['EVAL',profileCommit,'3','polderhop:profile:'+id,'polderhop:name:'+name,'polderhop:purse:a'+id,previous||'',next||''];
+ if(backend()==='upstash')return (await rest([args],true))[0];
+ return (await client()).sendCommand(args);
+};
+
+ // Single persistent namespace for email accounts, Google aliases and existing
+ // passkeys. The name AND account ownership are committed atomically.
+const claimName = `
+local current=redis.call('GET',KEYS[1])
+if ARGV[1]=='release' then
+ if current==ARGV[4] and ARGV[4]~='' then return redis.call('DEL',KEYS[1]) end
+ return 0
+end
+local assigned=redis.call('GET',KEYS[3])
+if assigned and assigned~=KEYS[1] then return 0 end
+if current and current~=KEYS[2] and (ARGV[4]=='' or current~=ARGV[4]) then return 0 end
+if ARGV[4]~='' and current~=ARGV[4] and current~=KEYS[2] then return 0 end
+redis.call('SET',KEYS[1],KEYS[2])
+redis.call('SET',KEYS[3],KEYS[1])
+redis.call('SET',KEYS[4],ARGV[2])
+redis.call('SET',KEYS[2],ARGV[3])
+return 1
+`;
+module.exports.polderhopName=async (action,name,id,display,token='')=>{
+ if(!['claim','release'].includes(action)||!(/^[a-f0-9]{64}$/.test(name))||
+    (action==='claim'&&!(/^[a-f0-9]{64}$/.test(id)))||
+    (token&&!(/^pending:[a-f0-9]{64}$/.test(token)))||
+    (action==='release'&&!token))throw Error('KV_INVALID_COMMAND');
+ const args=['EVAL',claimName,'4','polderhop:name:'+name,'polderhop:profile:'+id,
+   'polderhop:claimed:'+id,'polderhop:pilotname:'+id,action,display,JSON.stringify({name:display,provider:'supabase'}),token];
  if(backend()==='upstash')return (await rest([args],true))[0];
  return (await client()).sendCommand(args);
 };

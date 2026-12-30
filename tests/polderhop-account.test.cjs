@@ -16,6 +16,18 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
     if(op==='GETDEL')records.delete(key);
     return value;
   });
+  t.mock.method(require('../backend/kv'),'polderhopName',async(action,key,id,display,token)=>{
+    const name='polderhop:name:'+key,owner='polderhop:profile:'+id,assignment='polderhop:claimed:'+id;
+    const current=records.get(name);
+    if(action==='release'){if(current!==token)return 0;records.delete(name);return 1;}
+    if(records.has(assignment)&&records.get(assignment)!==name)return 0;
+    if(current&&current!==owner&&current!==token)return 0;
+    if(token&&current!==token&&current!==owner)return 0;
+    records.set(name,owner); records.set(assignment,name);
+    records.set('polderhop:pilotname:'+id,display);
+    records.set(owner,JSON.stringify({name:display,provider:'supabase'}));
+    return 1;
+  });
   const googleUser={id:randomUUID(),email:'pilot@example.org',user_metadata:{full_name:'Private Name'},identities:[{provider:'google'}]};
   let expectedNonce;
   const identities = new Map(), sessions = new Map(), tokens = new Map();
@@ -86,7 +98,11 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
   assert.ok(a.res.headers['Set-Cookie'].every(c=>['Secure','HttpOnly','SameSite=Strict','Path=/api/polderhop'].every(flag=>c.includes(flag))));
   assert.ok(!JSON.stringify(a.res.body).includes('token'));
   assert.ok(!jar(a.res).includes(input.password));
-  assert.equal((await call(input)).res.code,400);
+  assert.equal((await call(input)).res.code,409);
+  assert.equal((await call({...input,email:'duplicate@example.org',username:'piloot_27'})).res.code,409);
+  assert.equal((await call({...input,email:'nfkc@example.org',username:'Ｐｉｌｏｏｔ_２７'})).res.code,409);
+  const race=await Promise.all([call({...input,email:'race1@example.org',username:'RacePiloot'}),call({...input,email:'race2@example.org',username:'racepiloot'})]);
+  assert.deepEqual(race.map(r=>r.res.code).sort(),[200,409]);
   assert.equal((await call({action:'login',email:input.email,password:'incorrect'})).res.code,400);
   const b = await call({action:'login',email:input.email,password:input.password});
   assert.equal(b.res.code,200);
@@ -126,7 +142,12 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
     assert.doesNotMatch(JSON.stringify(ok.body),/Private Name|token/);
     const identity=await account.resolveSession({headers:{cookie:jar(ok)}},resMock());
     assert.equal(identity.user.id,googleUser.id);
+    assert.equal((await call({action:'pilotName',username:'PILOOT_27'},jar(ok))).res.code,409);
+    records.set('polderhop:name:'+require('../backend/polderhop/names').nameKey('LegacyPiloot'),'polderhop:profile:'+'f'.repeat(64));
+    assert.equal((await call({action:'pilotName',username:'LegacyPiloot'},jar(ok))).res.code,409);
     assert.equal((await call({action:'pilotName',username:'Sky Rider'},jar(ok))).res.code,200);
+    assert.equal((await call({...input,email:'duplicate-google@example.org',username:'SKY RIDER'})).res.code,409);
+    assert.equal((await call({action:'status'},jar(ok))).res.body.user.username,'Sky Rider');
     assert.equal((await call({action:'pilotName',username:'Overwrite'},jar(ok))).res.code,409);
     assert.equal((await call(data,jar(start))).res.code,400);
     const other=(await call({action:'googleStart'})).res;

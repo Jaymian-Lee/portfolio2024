@@ -595,7 +595,7 @@ function passport(page = 'player', linkEmail = '') {
   } else if (signed && page === 'pilotName') {
     body =
       `<form id="signup">
-      <p>Je speelt nu als ${escapeText(profile.name)}. Je Google-naam blijft privé. Kies één keer een vaste naam voor het klassement of houd je huidige naam.</p>
+      <p>Je speelt nu als ${escapeText(profile.name)}. Kies een unieke, vaste naam voor het klassement. Als je vorige naam al bezet was, kies je hier een andere.</p>
       <label for="nickname">Openbare spelersnaam</label>
       <input id="nickname" name="username" autocomplete="nickname" minlength="2" maxlength="18" placeholder="Jouw pilotennaam" required>
       <button class="primary" type="submit">Naam opslaan</button>
@@ -735,7 +735,7 @@ async function account(action, fields) {
     if (practiceResult && daily) daily.profile = state.profile;
     const linked = (practiceResult ? daily.progress?.linkedPoints : 0) || progress?.linkedPoints;
     if (returnItem && state?.profile?.signedIn) await shop(null, returnItem);
-    else if (action === 'google' && daily?.profile?.chooseName) passport('pilotName');
+    else if (['google', 'googleLink', 'passwordLogin', 'register'].includes(action) && daily?.profile?.chooseName) passport('pilotName');
     else if (action === 'pilotName') passport('player');
     toast(
       action === 'logout'
