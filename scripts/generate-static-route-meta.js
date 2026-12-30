@@ -14,6 +14,12 @@ const personId = `${siteUrl}/#person`;
 const websiteId = `${siteUrl}/#website`;
 
 const pages = [
+  {
+    path: '/projects/polderhop',
+    image: projectBySlug.polderhop.image,
+    en: ['Polderhop | Daily Dutch quiz', projectBySlug.polderhop.en.intro],
+    nl: ['Polderhop | Dagelijkse Nederlandquiz', projectBySlug.polderhop.nl.intro]
+  },
   { path: '/type-lee', en: ['Type-Lee | Your typing playground', 'Practise typing in Dutch and English. Race ghosts, build combos, complete daily challenges and track your progress in the Lab.'], nl: ['Type-Lee | Jouw typ-speeltuin', 'Oefen typen in het Nederlands en Engels. Race tegen ghosts, bouw combo’s, speel dagelijkse challenges en volg je voortgang in het Lab.'] },
   {"path":"/projects/refundheist","image":"/projects/refundheist/cover.png","en":["RefundHeist | Daily AI detective game","A refund request turns into a daily detective game. Search fictional emails, connect the evidence and convince an AI support bot to give your money back."],"nl":["RefundHeist | Dagelijkse AI-detectivegame","Een refundverzoek wordt een dagelijkse detectivegame. Doorzoek fictieve mails, verbind de aanwijzingen en overtuig een AI-supportbot om je geld terug te geven."]},
   {"path":"/projects/deurwebshop","image":"/projects/deurwebshop.svg","en":["Deurwebshop.nl | Door webshop & 3D configurator","From the size of your opening to a door that fits. Compare models, choose your options and explore the result in 3D."],"nl":["Deurwebshop.nl | Deurenwebshop & 3D-configurator","Van de maat van je opening naar een passende deur. Modellen vergelijken, opties kiezen en het resultaat in 3D bekijken."]},

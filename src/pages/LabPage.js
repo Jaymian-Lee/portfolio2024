@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Seo from '../components/Seo';
 import FloatingUtilityBar from '../components/FloatingUtilityBar';
 import AnimatedIcon from '../components/AnimatedIcon';
+import { flightLink } from '../utils/polderhop';
 import LabBackLink from '../components/LabBackLink';
 import { createBreadcrumbSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from '../data/seo';
 import { getAlternateLocalePaths, getLanguageSwitchPath, getLocaleFromPathname, localizePath } from '../utils/locale';
@@ -51,7 +52,7 @@ const projects = {
   nl: [
     {
       name: 'Polderhop',
-      url: '/polderhop/',
+      url: flightLink('nl'),
       action: 'Speel Polderhop',
       category: 'games',
       badge: 'Daily Quiz',
@@ -128,7 +129,7 @@ const projects = {
   en: [
     {
       name: 'Polderhop',
-      url: '/polderhop/',
+      url: flightLink('en'),
       action: 'Play Polderhop',
       category: 'games',
       badge: 'Daily Quiz',

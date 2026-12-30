@@ -807,7 +807,8 @@ modal.onclick = (e) => {
   if (e.target === modal && !authenticating) modal.close();
 };
 const lab = $('#lab');
-if (document.referrer) {
+if (new URLSearchParams(location.search).get('lab') === 'en') lab.href = '/lab';
+else if (document.referrer) {
   const from = new URL(document.referrer);
   if (from.origin === location.origin && /^\/lab\/?$/.test(from.pathname)) lab.href = '/lab';
 }

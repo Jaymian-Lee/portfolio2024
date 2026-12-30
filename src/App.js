@@ -10,6 +10,12 @@ import { getAlternateLocalePaths, getLanguageSwitchPath, getLocaleFromPathname, 
 import './App.css';
 
 const projectData = [
+  {
+    name: 'Polderhop',
+    slug: 'polderhop',
+    tags: ['Game design', 'Pixel art', 'Canvas'],
+    tone: 'orange'
+  },
 {
   name: 'RefundHeist',
   slug: 'refundheist',
@@ -239,14 +245,14 @@ const projectData = [
 ];
 
 // Deliberate showcase order, shared with the case index.
-const showcaseOrder = ["corthex","slecto","vizualy","deurwebshop","martijnkozijn","refundheist","refacthor","publion","sjmoeleboek","woonproblemen","botforger","mintventory","twigsie","vizualy-prints"];
+const showcaseOrder = ["corthex","slecto","vizualy","deurwebshop","martijnkozijn","polderhop","refundheist","refacthor","publion","sjmoeleboek","woonproblemen","botforger","mintventory","twigsie","vizualy-prints"];
 const projects = projectData
   .sort((a, b) => showcaseOrder.indexOf(a.slug) - showcaseOrder.indexOf(b.slug))
   .map((project, index) => {
     const caseStudy = getProjectCase(project.slug);
     return {
       ...project,
-      image: caseStudy?.image || project.image,
+      image: caseStudy?.backdrop || caseStudy?.image || project.image,
       logo: caseStudy ? caseStudy.logo : project.logo,
       monogram: caseStudy?.monogram || project.monogram,
       summary: caseStudy?.en.intro || project.summary,
@@ -261,8 +267,8 @@ const archivedProjects = projects.filter((project) => archivedProjectNames.has(p
 const formatProjectTimeline = ({ start, end }, isNl) => start ? `${start} - ${end === 'ongoing' && isNl ? 'heden' : end}` : (isNl ? 'In ontwikkeling' : 'In development');
 
 const projectNotes = {
-  en: { refundheist: 'Free daily game, live now', slecto: 'In use, still being developed', vizualy: 'Pilot at a first company', corthex: 'Grew out of Botforger', woonproblemen: 'Testing and measuring SEO / GEO', sjmoeleboek: 'Free web app, live now', publion: 'Public code on GitHub' },
-  nl: { refundheist: 'Gratis dagelijkse game, nu live', deurwebshop: 'In ontwikkeling bij MartijnKozijn', slecto: 'In gebruik, wordt doorontwikkeld', vizualy: 'Pilot bij een eerste bedrijf', corthex: 'Voortgekomen uit Botforger', woonproblemen: 'SEO / GEO testen en meten', sjmoeleboek: 'Gratis webapp, nu live', publion: 'Publieke code op GitHub' }
+  en: { polderhop: 'Seven new questions daily', refundheist: 'Free daily game, live now', slecto: 'In use, still being developed', vizualy: 'Pilot at a first company', corthex: 'Grew out of Botforger', woonproblemen: 'Testing and measuring SEO / GEO', sjmoeleboek: 'Free web app, live now', publion: 'Public code on GitHub' },
+  nl: { polderhop: 'Elke dag zeven vragen', refundheist: 'Gratis dagelijkse game, nu live', deurwebshop: 'In ontwikkeling bij MartijnKozijn', slecto: 'In gebruik, wordt doorontwikkeld', vizualy: 'Pilot bij een eerste bedrijf', corthex: 'Voortgekomen uit Botforger', woonproblemen: 'SEO / GEO testen en meten', sjmoeleboek: 'Gratis webapp, nu live', publion: 'Publieke code op GitHub' }
 };
 const formatCasePeriod = (project, isNl) => {
   const period = getProjectCase(project.slug)?.period;
@@ -450,6 +456,7 @@ function App() {
               <article
                 className={`project-entry tone-${project.tone}`}
                 key={project.name}
+                data-project={project.slug}
                 style={{ '--entry-index': index, '--project-shot': project.image ? `url(${project.image})` : 'none' }}
               >
                 {project.slug ? (
@@ -486,7 +493,7 @@ function App() {
             <div>
               <p>{isNl ? 'Tussen de builds door' : 'Between the builds'}</p>
               <strong>{isNl ? 'Niet alles hoeft een startup te worden.' : 'Not everything has to become a startup.'}</strong>
-              <p className="lab-bridge-copy">{isNl ? 'Word-Lee voor een snelle woordpuzzel, RefundHeist om een AI-supportbot te slim af te zijn, Toepen en Pesten om de score bij te houden. En tools om met cijfers en streams te spelen!' : 'Word-Lee for a quick puzzle, RefundHeist to outsmart an AI support bot, and Toepen and Pesten for keeping score. Plus tools for playing with numbers and streams!'}</p>
+              <p className="lab-bridge-copy">{isNl ? 'Polderhop voor een vlucht met Koos, Word-Lee voor een snelle woordpuzzel, RefundHeist om een AI-supportbot te slim af te zijn, Toepen en Pesten om de score bij te houden. En tools om met cijfers en streams te spelen!' : 'Polderhop for a flight with Koos, Word-Lee for a quick puzzle, RefundHeist to outsmart an AI support bot, and Toepen and Pesten for keeping score. Plus tools for playing with numbers and streams!'}</p>
             </div>
             <Link to={localizePath('/lab', language)}>{isNl ? 'Bekijk het Lab' : 'See the Lab'} <AnimatedIcon name="arrow-right" size={18} /></Link>
           </section>

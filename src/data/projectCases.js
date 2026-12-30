@@ -731,6 +731,133 @@ export const projectCases = [
     "updatedAt": "2026-10-21"
   },
   {
+    "slug": "polderhop",
+    "name": "Polderhop",
+    "url": "https://polderhop.jaymian-lee.nl/",
+    "image": "/polderhop/share.png",
+    "backdrop": "/projects/polderhop/land.png",
+    "logo": "/polderhop/balloon.webp",
+    "period": "December 2026 - ongoing",
+    "role": "Game design & development",
+    "status": "Live",
+    "updatedAt": "2026-12-30",
+    "relatedSlugs": [
+      "refundheist",
+      "sjmoeleboek",
+      "corthex"
+    ],
+    "gallery": [
+      {
+        "image": "/projects/polderhop/takeoff.png",
+        "width": 1440,
+        "height": 900,
+        "en": "Koos waves from his basket above the canal. Pim’s shop is moored next to the windmill.",
+        "nl": "Koos zwaait vanuit zijn mandje boven het water. Naast de molen ligt de winkelboot van Pim."
+      },
+      {
+        "image": "/projects/polderhop/question.png",
+        "width": 1440,
+        "height": 900,
+        "en": "A practice question about Dutch TV presenters. You have 30 seconds to come up with a name.",
+        "nl": "Een oefenvraag over Nederlandse tv-presentatoren. Je hebt 30 seconden om een naam te bedenken."
+      },
+      {
+        "image": "/projects/polderhop/shoplook.png",
+        "width": 1440,
+        "height": 900,
+        "en": "Trying on the Kosmos balloon in the floating shop. The three buttons preview Koos’s reactions.",
+        "nl": "De Kosmos-ballon passen in de Luchtkraam. Met de drie knoppen test je hoe Koos reageert."
+      }
+    ],
+    "nl": {
+      "label": "Dagelijkse Nederlandquiz",
+      "role": "Spelontwerp, pixelart en ontwikkeling",
+      "visit": "Speel Polderhop",
+      "intro": "Welke Nederlandse band schiet je als tweede te binnen? In Polderhop brengen zeven verrassende antwoorden jou en Koos de kikker steeds hoger boven de polder.",
+      "story": "Ik wilde een quiz maken die na afloop nog even doorgaat in de groepsapp. Vraag iedereen een Nederlandse band te noemen en je krijgt al snel een paar dezelfde namen. Maar wie dacht er aan The Common Linnets? Dat moment waarop je ineens een andere naam te binnen schiet, wilde ik vangen in een spel van een paar minuten.",
+      "outcome": "Iedereen krijgt dezelfde zeven vragen. Daardoor kun je na de landing precies zien waar je vrienden je voorbij zijn gevlogen. En als je zelf blijft steken bij dat ene antwoord, kun je in het vluchtlogboek ontdekken wat anderen bedachten.",
+      "features": [
+        {
+          "title": "Dertig seconden om verder te denken",
+          "text": "Een onbekend antwoord mag je opnieuw proberen zolang de klok loopt. Met Tab vul je een naam aan. Een voorgestelde correctie stuur je pas in als je die bevestigt."
+        },
+        {
+          "title": "Een mandje met karakter",
+          "text": "Koos knippert, zwaait en kijkt met je mee. Bij een legendarisch antwoord schiet zijn ballon omhoog en zie je de polder onder je verdwijnen."
+        },
+        {
+          "title": "Een dagvlucht om te vergelijken",
+          "text": "Je verschijnt als gast op het scorebord. Na de vlucht zie je je plek, de verdeling van de scores en per vraag welke antwoorden het minst zijn gekozen."
+        },
+        {
+          "title": "Een winkel op het water",
+          "text": "Wie inlogt kan druppels sparen, medailles claimen en bij Pim Plens een nieuwe ballon, een ander mandje of een outfit voor Koos uitzoeken."
+        }
+      ],
+      "sections": [
+        {
+          "title": "Wat maakt een antwoord zeldzaam?",
+          "paragraphs": [
+            "De eerste speler van de dag moet evenveel kans maken als iemand die om elf uur ’s avonds instapt. Daarom liggen de punten per antwoord vooraf vast. Ik schat in welke antwoorden mensen het snelst zullen noemen. Een onverwacht antwoord levert tot 100 punten op.",
+            "Na afloop laat ik ook zien hoe vaak spelers die dag elk antwoord écht hebben gegeven. Soms blijkt je zorgvuldig bedachte buitenbeentje opeens verrassend populair. Je score blijft dan gewoon staan."
+          ]
+        },
+        {
+          "title": "Eén punt is tien meter",
+          "paragraphs": [
+            "Bij zeven perfecte antwoorden klim je tot 7.000 meter. Ik heb het landschap in lagen opgebouwd, zodat je aan de beweging van het water, de daken en de wolken kunt zien hoe snel je stijgt.",
+            "Beneden wacht Pim onder zijn paraplu. Aan boord van zijn winkelboot kun je een ballon passen en meteen zien hoe die reageert op een goed antwoord of een verstreken timer."
+          ]
+        }
+      ],
+      "closingTitle": "Vlieg je mee?",
+      "closingText": "Koos heeft nog een plekje in zijn mandje. Probeer de dagvlucht of oefen eerst een rondje."
+    },
+    "en": {
+      "label": "Daily Dutch quiz",
+      "visit": "Play Polderhop",
+      "intro": "What’s the second Dutch band that comes to mind? In Polderhop, seven unexpected answers can lift you and Koos the frog high above the Dutch countryside.",
+      "story": "I wanted to make a quiz that would carry on in the group chat after the game ended. Ask everyone to name a Dutch band and a few names will come up again and again. But who thought of The Common Linnets? I built a short browser game around that little moment when another name comes to mind.",
+      "outcome": "Everyone gets the same seven questions. Once you land, you can see exactly where your friends overtook you. And when you can’t get past that first idea, the flight log shows you what other players came up with.",
+      "features": [
+        {
+          "title": "Thirty seconds to think again",
+          "text": "If the game doesn’t recognise an answer, you can keep trying until the clock runs out. Tab completes a name and a suggested spelling change waits for your confirmation."
+        },
+        {
+          "title": "A pilot with personality",
+          "text": "Koos blinks, waves and follows along as you type. A legendary answer sends the balloon racing upwards, leaving the fields far below."
+        },
+        {
+          "title": "One daily flight to compare",
+          "text": "Guests join the leaderboard under a nickname. After landing you can see your rank, the spread of scores and which answers other players chose least often."
+        },
+        {
+          "title": "A shop on the water",
+          "text": "Sign in to earn drops, claim medals and visit Pim Plens for a new balloon, a different basket or an outfit for Koos."
+        }
+      ],
+      "sections": [
+        {
+          "title": "What makes an answer rare?",
+          "paragraphs": [
+            "The first player of the day deserves the same chance as someone who starts at eleven at night. I assign points in advance based on which answers I expect people to think of first. An unexpected answer can earn up to 100 points.",
+            "After the flight you can see how often players actually gave each answer that day. Sometimes the obscure answer you carefully picked turns out to be surprisingly popular. You still keep your points."
+          ]
+        },
+        {
+          "title": "Ten metres for every point",
+          "paragraphs": [
+            "Seven perfect answers take you to 7,000 metres. I built the landscape in layers so the movement of the water, rooftops and clouds gives you a sense of how fast you’re climbing.",
+            "Back on the canal, Pim is waiting under his umbrella. In his floating shop you can try a new balloon and see how it reacts to a good answer or a timer running out."
+          ]
+        }
+      ],
+      "closingTitle": "Ready for takeoff?",
+      "closingText": "There’s room for one more in the basket. The quiz is in Dutch. Try a practice flight or join today’s challenge."
+    }
+  },
+  {
     "slug": "refundheist",
     "name": "RefundHeist",
     "url": "https://refundheist.com/",
@@ -740,7 +867,7 @@ export const projectCases = [
     "role": "Concept & development",
     "status": "Live",
     "relatedSlugs": [
-      "corthex",
+      "polderhop",
       "slecto",
       "sjmoeleboek"
     ],

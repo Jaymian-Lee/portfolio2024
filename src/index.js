@@ -15,6 +15,7 @@ import LabPage from './pages/LabPage';
 import TypeLeePage from './pages/TypeLeePage';
 import ProjectCasePage from './pages/ProjectCasePage';
 import NotFoundPage from './pages/NotFoundPage';
+import PolderhopFlight from './components/PolderhopFlight';
 import ScrollToTop from './components/ScrollToTop';
 
 const savedTheme = window.localStorage.getItem('portfolio-theme');
@@ -50,6 +51,7 @@ root.render(
         <Route path="/nl/projects/:slug" element={<ProjectCasePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
+      <PolderhopFlight />
     </BrowserRouter>
   </React.StrictMode>
 );

@@ -250,6 +250,7 @@ export default function TypeLeePage() {
         <div className="tl-header-tools"><button className="tl-icon-button" title={t('Achievements', 'Prestaties')} aria-label={t('Achievements', 'Prestaties')} onClick={() => openPanel('achievements')}><Icon name="trophy"/></button><button className="tl-icon-button" aria-label={t('Settings', 'Instellingen')} title={t('Settings', 'Instellingen')} onClick={() => openPanel('settings')}><Icon name="settings"/></button><Link className="tl-locale" to={localizePath('/type-lee', language === 'nl' ? 'en' : 'nl')} aria-label={t('Switch interface to Dutch', 'Interface naar Engels')}>{language === 'nl' ? 'EN' : 'NL'}</Link><Link className="tl-back" to={localizePath('/lab', language)}><Icon name="back" size={15}/>Lab</Link></div>
       </header>
 
+      <div data-flight-slot="" />
       <div className="tl-player-strip"><span><i className="tl-status-dot"/>{t('A little better, every day.', 'Elke dag een beetje beter.')}</span><div><span className="tl-streak"><Icon name="flame" size={16}/>{streak(results)} {t('day streak', 'dagenreeks')}</span><button className="tl-level" onClick={() => openPanel('stats')}><span>LVL {level}</span><span className="tl-xp-track"><i style={{ width: `${levelProgress}%` }}/></span><small>{xp} XP</small></button></div></div>
 
       <main id="tl-workspace" className="tl-main">

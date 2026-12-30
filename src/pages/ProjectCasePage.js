@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AnimatedIcon from '../components/AnimatedIcon';
 import FloatingUtilityBar from '../components/FloatingUtilityBar';
 import Seo from '../components/Seo';
+import { flightLink } from '../utils/polderhop';
 import NotFoundPage from './NotFoundPage';
 import { getProjectCase, getProjectCasePath, projectCases } from '../data/projectCases';
 import { createBreadcrumbSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from '../data/seo';
@@ -41,7 +42,7 @@ export default function ProjectCasePage() {
   const alternatePaths = getAlternateLocalePaths(canonicalPath);
   const pageUrl = `${siteSeo.siteUrl}${canonicalPath}`;
   const imageUrl = `${siteSeo.siteUrl}${project.image}`;
-  const visitHref = project.previewOnly ? '#case-gallery' : project.url;
+  const visitHref = project.previewOnly ? '#case-gallery' : project.slug === 'polderhop' ? flightLink(language) : project.url;
   const visitLabel = project.previewOnly ? (isNl ? 'Bekijk projectbeelden' : 'View project images') : (content.visit || t.visit);
   const jsonLd = [
     createWebsiteSchema({ language: ['en', 'nl'] }),
@@ -98,7 +99,7 @@ export default function ProjectCasePage() {
       />
 
       <main>
-        <section className="case-hero" style={{ '--case-image': `url(${project.image})` }}>
+        <section className="case-hero" style={{ '--case-image': `url(${project.backdrop || project.image})` }}>
           <div className="case-hero-overlay" aria-hidden="true" />
           <div className="case-hero-inner">
             <Link className="case-back" to={localizePath('/', language) + '#projects'}><AnimatedIcon name="arrow-left" size={17} />{t.back}</Link>

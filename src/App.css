@@ -48,3 +48,12 @@ a { color: inherit; }
 /* Keep the fixed utility controls clear of the introduction. */
 @media (min-width: 841px) { .project-header { padding-top: 10rem; } }
 @media (max-width: 840px) { .identity-panel { min-height: 0; padding-bottom: 3rem; } }
+
+[data-project="polderhop"] .project-visual {
+  background-image: var(--project-shot);
+  background-position: 35% center;
+}
+[data-project="polderhop"] .project-visual::before { display: none; }
+[data-project="polderhop"] .project-logo img, .project-case-page--polderhop .case-logo {
+  image-rendering: pixelated;
+}

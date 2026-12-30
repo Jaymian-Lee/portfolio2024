@@ -31,7 +31,7 @@
   box-shadow: var(--shadow-soft);
 }
 
-.stream-card > .lab-tool-back {
+.stream-card > .lab-nav-row {
   margin-bottom: 1.25rem;
 }
 
@@ -222,4 +222,3 @@
   color: #d24f62;
   margin-top: 1rem;
 }
-
