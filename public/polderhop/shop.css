@@ -19,131 +19,73 @@
   background: #ae5419;
   box-shadow: 1px 0 #fff397;
 }
+
 .stall,
 .stall:hover {
   position: absolute;
-  bottom: 2.5vh;
-  left: clamp(16px, 7vw, 240px);
-  display: grid;
-  justify-items: center;
-  gap: 0;
-  box-shadow: none;
+  left: var(--boat-left);
+  top: calc(var(--boat-waterline) - var(--boat-height));
+  height: var(--boat-height);
+  width: var(--boat-width);
   background: none;
-  border: none;
+  box-shadow: none;
   padding: 0;
-  filter: drop-shadow(0 4px #150f214a);
+  border: 0;
 }
-.stall img {
-  width: clamp(140px, 14vw, 225px);
-  image-rendering: pixelated;
+.stall:focus-visible {
+  outline: 2px dashed var(--cream);
+  outline-offset: 3px;
 }
-.bubble,
-.sign {
-  background: var(--cream);
-  border: 3px solid #301f30;
-  box-shadow: inset 0 -3px #efab58;
-  color: #302037;
-  position: relative;
+.bubble {
+  position: absolute;
+  bottom: calc(100% + 13px);
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 6px 11px 8px;
-  letter-spacing: 1px;
-  clip-path: var(--pixel);
-}
-.bubble {
-  margin-bottom: 10px;
-  animation: callout 3s steps(6) infinite;
-}
-.bubble small {
-  font-size: 16px;
-}
-.sign {
-  position: absolute;
-  bottom: 3%;
-  background: #763928;
+  white-space: nowrap;
+  padding: 4px 9px 5px;
+  color: #382134;
+  background: #ffedc8;
+  border: 2px solid #45273b;
+  font-size: 19px;
+  letter-spacing: 0.5px;
   box-shadow:
-    inset 0 -3px #51232a,
-    inset 0 2px #f69746;
-  color: var(--cream);
-  min-height: 30px;
-  font-size: 22px;
-  padding: 2px 14px 5px;
+    inset 0 -2px #e6ac72,
+    0 2px #1e172c4f;
+  transition: translate 0.2s steps(4);
 }
-.stall:hover .sign {
-  background: #a44d2f;
-  color: #ffea85;
-}
-.stall:hover img {
-  translate: 0 -3px;
-}
-.stall:after {
+.bubble:after {
   content: '';
   position: absolute;
-  top: 34px;
-  left: 47%;
-  width: 14px;
-  height: 12px;
-  background: #ffe8b5;
+  top: 100%;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 9px;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
-  animation: callout 3s steps(6) infinite;
+  background: #edb777;
 }
-@keyframes callout {
-  50% {
-    translate: 0 -5px;
+.bubble small {
+  display: none;
+  font-size: 16px;
+}
+.stall:is(:hover, :focus-visible) .bubble {
+  translate: 0 -4px;
+}
+@media (min-width: 800px) {
+  .stall:is(:hover, :focus-visible) .bubble small {
+    display: inline;
   }
 }
-@media (max-width: 900px), (max-height: 490px) {
-  .stall,
-  .stall:hover {
-    grid-column: 1;
-    grid-row: 2;
-    align-self: end;
-    justify-self: start;
-    position: relative;
-    left: 1vw;
-    bottom: 6px;
-  }
-  .stall img {
-    width: min(24vw, 110px);
-  }
+@media (max-width: 700px) {
   .bubble {
-    font-size: 18px;
-    margin-bottom: 6px;
-    min-height: 31px;
-    padding: 3px 8px;
+    padding: 3px 6px 4px;
+    gap: 4px;
+    font-size: 17px;
+    bottom: calc(100% + 9px);
   }
-  .bubble small {
-    display: none;
-  }
-  .stall:after {
-    top: 26px;
-  }
-  .sign {
-    font-size: 16px;
-    min-height: 20px;
-    padding: 2px 6px;
-  }
-}
-@media (max-height: 650px) and (max-width: 900px), (max-height: 490px) {
-  .stall img {
-    width: 62px;
-  }
-  .stall .sign {
-    bottom: 0;
-    font-size: 14px;
-    min-height: 18px;
-    padding: 1px 4px;
-  }
-  .stall .bubble {
-    margin: 0;
-    padding: 1px 7px;
-    min-height: 26px;
-    animation: none;
-  }
-  .stall:after {
-    display: none;
+  .bubble .coin {
+    width: 14px;
+    height: 14px;
   }
 }
 .tabs.buttons {
@@ -529,18 +471,6 @@ dialog:has(#shop) #modal-title {
   .stock {
     max-height: 448px;
   }
-}
-@media (max-width: 900px), (max-height: 490px) {
-  .stall .sign {
-    bottom: -4px;
-  }
-}
-.stall img {
-  transform-origin: bottom;
-}
-.stall:focus-visible {
-  outline: 2px solid var(--cream);
-  outline-offset: 3px;
 }
 .loot.gift {
   background: linear-gradient(100deg, #75422c, #56305e, #24374c);

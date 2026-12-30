@@ -3,7 +3,14 @@ const coin = '<i class="coin" aria-label="muntjes"></i>';
 const tabs = { balloon: 'Ballon', pilot: 'Koos', basket: 'Mandje' };
 export function stall(p) {
   if (!p) return '';
-  return `<button data-action="shop" class="stall"><span class="bubble">${coin} ${p.coins}<small>${p.weekly ? '+50 · Weekwinst!' : p.available ? (p.available === 1 ? '1 item te koop!' : p.available + ' items te koop!') : 'Pas iets leuks!'}</small></span><img src="kraam.svg" alt=""><span class="sign">Winkel</span></button>`;
+  const message = p.weekly
+    ? '+50 · Weekwinst!'
+    : p.available
+      ? p.available === 1
+        ? '1 item te koop!'
+        : p.available + ' items te koop!'
+      : 'Pas iets leuks!';
+  return `<button data-action="shop" class="stall" aria-label="Winkel · ${p.coins} muntjes · ${message}"><span class="bubble">${coin} ${p.coins}<small>${message}</small></span></button>`;
 }
 export function earnings(reward, p) {
   if (!p) return '';

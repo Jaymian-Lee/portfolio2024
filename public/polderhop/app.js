@@ -118,7 +118,10 @@ const react = pilotAnimator(koos, () => progress?.equipped);
 function updateProgress(p) {
   progress = p;
   if (p.weekly) toast('Weekwinnaar! +' + p.weekly + ' muntjes voor Koos.');
-  if ($('.stall')) $('.stall').outerHTML = stall(progress);
+  if ($('.stall')) {
+    $('.stall').outerHTML = stall(progress);
+    ascend(0);
+  }
   for (const b of document.querySelectorAll('.loot')) b.outerHTML = earnings(state.reward, progress);
   react('wave', 1100);
 }
@@ -215,7 +218,6 @@ function home() {
   react('home');
   mode = 'daily';
   world.className = '';
-  fly({ score: 0 });
   const label =
     daily?.phase === 'finish'
       ? 'Bekijk je vlucht'
@@ -233,6 +235,7 @@ function home() {
       ${btn('practice', 'Vrij oefenen', 'practice')}
     ${playerButton(daily?.profile)}
     </div></div>`;
+  fly({ score: 0 });
 }
 const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][tier(points)];
 function hud(s) {

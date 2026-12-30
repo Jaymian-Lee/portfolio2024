@@ -1,8 +1,10 @@
+import { shopBoat } from './booth.js';
 // The sky is one continuous pixel map. Render the terrain once per viewport,
 // then move the camera and animate the sails, water, flock and stars separately.
 export function panorama(canvas) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const ctx = canvas.getContext('2d', { alpha: false });
+  const shop = shopBoat(ctx);
   const map = document.createElement('canvas'),
     sky = map.getContext('2d');
   const { sin, cos, PI, round, floor, abs, sqrt } = Math;
@@ -349,7 +351,8 @@ export function panorama(canvas) {
     brush.translate(0, -top);
     foreground();
     brush = ctx;
-    paint(last * 0.001);
+    shop.layout(w, h, bank - top);
+    paint(reduced.matches ? 0 : last * 0.001);
   }
   function waterline(y, t) {
     sails(millX, y - radius * 1.56, radius, t);
@@ -372,6 +375,7 @@ export function panorama(canvas) {
       }
     }
     ctx.globalAlpha = 1;
+    shop.draw(t, y);
     ctx.drawImage(plants, 0, y - round(h * 0.56));
   }
   function paint(t) {
@@ -493,6 +497,7 @@ export function panorama(canvas) {
   });
   reduced.addEventListener('change', restart);
   return (progress, level) => {
+    if (progress === 0 && document.querySelector('.stall')) shop.layout(w, h, bank - top);
     if (progress === goal && !level && launch) return;
     launch = level >= 4 && !reduced.matches ? level : 0;
     from = camera;
