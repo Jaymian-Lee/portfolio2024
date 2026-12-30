@@ -51,7 +51,8 @@
 }
 .stall,
 .stall:hover {
-  position: absolute;
+  /* The painted shop is on the fixed landscape canvas. Keep its hit area and balance attached to that same viewport while scrolling. */
+  position: fixed;
   left: var(--boat-left);
   top: calc(var(--boat-waterline) - var(--boat-height));
   height: var(--boat-height);
@@ -60,6 +61,7 @@
   box-shadow: none;
   padding: 0;
   border: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 .stall:focus-visible {
   outline: 2px dashed var(--cream);

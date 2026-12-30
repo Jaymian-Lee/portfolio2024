@@ -289,6 +289,7 @@ function fly(s, earned = 0) {
 }
 function home() {
   clearInterval(timer);
+  koos.disabled = false;
   react('home');
   mode = 'daily';
   world.className = '';
@@ -597,7 +598,9 @@ function arrive(s) {
     <small>Tik om over te slaan</small>
   </button>`;
   const skip = $('.panorama');
-  const delay = setTimeout(showScore, 2400);
+  const delay = setTimeout(() => {
+    if (world.classList.contains('arrival')) showScore();
+  }, 2400);
   skip.onclick = () => {
     clearTimeout(delay);
     showScore();
@@ -984,19 +987,36 @@ else if (document.referrer) {
   const from = new URL(document.referrer);
   if (from.origin === location.origin && /^\/lab\/?$/.test(from.pathname)) lab.href = '/lab';
 }
+const labDestination = lab.getAttribute('href');
+const backLabel = lab.lastChild;
+function syncBackLink() {
+  const onHome = !world.className;
+  lab.setAttribute('href', onHome ? labDestination : location.pathname + location.search);
+  lab.setAttribute('aria-label', onHome ? 'Terug naar Lab' : 'Terug naar Home');
+  backLabel.textContent = onHome ? 'Lab' : 'Home';
+}
+new MutationObserver(syncBackLink).observe(world, { attributes: true, attributeFilter: ['class'] });
+syncBackLink();
 lab.onclick = (event) => {
-  if (!$('.ask') || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (!world.className || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  if (busy) return;
+  const leave = () => {
+    modal.close();
+    home();
+    window.scrollTo(0, 0);
+  };
+  if (!$('.ask')) return leave();
   dialog(
-    'Terug naar Lab?',
+    'Terug naar Home?',
     '<p>De tijd voor deze vraag loopt door als je weggaat.</p>' +
-      '<div class="buttons"><button class="primary" id="stay">Speel verder</button><button id="leave">Naar Lab</button></div>',
+      '<div class="buttons"><button class="primary" id="stay">Speel verder</button><button id="leave">Naar Home</button></div>',
   );
   $('#stay').onclick = () => {
     modal.close();
     $('.ask input')?.focus({ preventScroll: true });
   };
-  $('#leave').onclick = () => location.assign(lab.href);
+  $('#leave').onclick = leave;
   $('#stay').focus();
 };
 $('#help').onclick = () => {
