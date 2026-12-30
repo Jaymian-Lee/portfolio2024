@@ -202,6 +202,42 @@ test('Streaks cross Amsterdam calendar boundaries, skip duplicates and reset aft
   assert.equal(after.trainer, 0);
 });
 
+test('Private flight summary separates week scores from account statistics and expires idle streaks', async () => {
+  const guest = { device: 'summary' };
+  const user = { ...guest, account: 'summary' };
+  async function fly(pilot, day, daily, score) {
+    const history = Array.from({ length: 7 }, () => ({ points: score / 7 }));
+    const view = await prepare(pilot, day, { daily, score, history });
+    if (view.write) assert.equal(await kv.polderhopSave(view.write), 1);
+    return view.progress.stats;
+  }
+  const mon = '2027-01-04';
+  assert.equal(await fly(guest, mon, true, 490), undefined);
+  await fly(user, '2027-01-05', true, 0);
+  await fly(user, '2027-01-06', true, 700);
+  await fly(user, '2027-01-06', true, 490);
+  for (let i = 0; i < 4; i++) await fly(user, '2027-01-06', false, 700);
+  const stats = async (day) => (await inventory(user, day)).progress.stats;
+  assert.deepEqual(await stats('2027-01-07'), {
+    flights: 6,
+    days: 2,
+    practice: 4,
+    points: 3500,
+    best: 700,
+    stars: 35,
+    combo: 7,
+    correct: 7,
+    streak: 2,
+    chain: 2,
+    today: 3,
+    scores: [490, 0, 700, null, null, null, null],
+  });
+  assert.equal((await stats('2027-01-08')).chain, 0);
+  const next = await stats('2027-01-11');
+  assert.equal(next.streak, 2);
+  assert.deepEqual(next.scores, Array(7).fill(null));
+});
+
 test('All sixteen rewards are reachable and cannot be reclaimed after subsequent flights', () => {
   const { record, collect, album } = require('../backend/polderhop/medals');
   const wallet = fresh('2027-01-04');

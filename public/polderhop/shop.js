@@ -85,7 +85,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
  <div class="stock"></div></div>
  </div>
  <details class="rules"><summary>Hoe verdien ik druppels?</summary><p>Log in voor je vlucht om druppels te verdienen. Als gast kun je wel meedoen aan het klassement en cadeaus vrijspelen.</p><p>Maak een dagvlucht af voor <b>10 druppels</b> plus 1 per 100 punten. Sta je bij het landen op plek 1? Dan krijg je meteen <b>10 extra</b>.</p><p>Oefenen levert <b>4 druppels</b> op plus 1 per 200 punten. Geef minstens één goed antwoord. Elke geldige vlucht telt mee voor je cadeaus.</p><p>De hoogste som van de dagscores van maandag t/m zondag wint <b>50 druppels</b>. Bij gelijkspel wint iedereen op plek 1. Na middernacht in Nederland staat de bonus bij je volgende bezoek klaar.</p><p>Je kunt alles passen. Test de reacties met × (tijd om), ✓ (goed) en ★ (legendarisch). Wat je draagt verandert je score niet.</p></details>
- <div class="record"></div>${progress.canEarn ? '<div class="saveinfo">✓ Opgeslagen bij je account</div>' : ''}`;
+ <div class="record"></div>${progress.canEarn ? '<button class="saveinfo" data-action="player">✓ Opgeslagen · Mijn vliegpas ›</button>' : ''}`;
   const ctx = $('canvas').getContext('2d');
   function draw(now) {
     const elapsed = (now - start) / 1800;

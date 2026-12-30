@@ -38,7 +38,7 @@ const shapes = {
   moon: 'M6 1h4v1H8v2H6v5h2v2h5v-1h2v2h-2v2h-3v1H5v-1H3v-2H2v-2H1V6h1V4h2V2h2zM12 2h1v2h2v1h-2v2h-1V5h-2V4h2z',
   heart: 'M1 4h2V2h4v2h2V2h4v2h2v5h-2v2h-2v2H9v2H7v-2H5v-2H3V9H1z',
 };
-function icon(key) {
+export function icon(key) {
   return `<svg viewBox="0 0 16 16" aria-hidden="true">${shapes[key] ? `<path fill="currentColor" d="${shapes[key]}"/>` : `<use href="badges.svg#${key}"/>`}</svg>`;
 }
 const ready = (m) => m.value === m.goal && !m.claimed;
@@ -61,6 +61,14 @@ export function portrait(p, ticket = false) {
 export function flag(p) {
   const n = p?.medals?.filter(ready).length;
   return n ? `<b class="flag" aria-label="${n} beloningen klaar">${icon('star')}${n}</b>` : '';
+}
+export function nextMedal(p) {
+  const m = p.medals.filter((m) => ratio(m) < 1).sort((a, b) => ratio(b) - ratio(a))[0];
+  if (!m) return '<div class="next-mark">Alle medailles binnen. Wat een vlucht!</div>';
+  const [title, description] = marks[m.id];
+  return `<div class="next-mark">${medal(m)}
+ <div><strong>${title}</strong><span>${fmt(m.value)} / ${fmt(m.goal)}</span>
+ ${meter(m.value, m.goal)}<small>${description}</small></div></div>`;
 }
 export function albumLink(p) {
   const ms = p?.medals;

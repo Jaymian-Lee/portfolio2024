@@ -9,6 +9,30 @@ function monday(day, offset = 0) {
   date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + offset * 7);
   return date.toISOString().slice(0, 10);
 }
+// Show actual totals, including progress beyond the last medal threshold.
+function pilotSummary(p, day) {
+  const s = p.pilotStats || {};
+  const today = (Date.parse(day) - Date.parse(p.week)) / 86400000;
+  const scores = Array(7).fill(null);
+  for (const [date, entry] of Object.entries(p.days)) {
+    const index = (Date.parse(date) - Date.parse(p.week)) / 86400000;
+    if (index >= 0 && index < 7) scores[index] = entry.score;
+  }
+  return {
+    flights: s.flights || 0,
+    days: s.days || 0,
+    practice: s.practice || 0,
+    best: s.best || 0,
+    points: s.points || 0,
+    stars: s.stars || 0,
+    combo: s.combo || 0,
+    correct: s.correct || 0,
+    streak: s.streak || 0,
+    chain: Date.parse(day) - Date.parse(s.last) <= 86400000 ? s.chain || 0 : 0,
+    scores,
+    today,
+  };
+}
 function fresh(week) {
   return {
     week,
@@ -122,6 +146,7 @@ async function prepare(user, day, landing, order) {
     progress: {
       canEarn,
       medals: canEarn ? album(p) : undefined,
+      stats: canEarn ? pilotSummary(p, day) : undefined,
       lastMedal: canEarn ? p.lastMedal : undefined,
       coins: p.coins,
       flights: p.flights,

@@ -1,4 +1,5 @@
-import { portrait, flag, albumLink, arrivalCard, animatePilot, openAlbum } from './medals.js';
+import { flightPass, activatePass } from './flightpass.js';
+import { portrait, flag, arrivalCard, animatePilot, openAlbum } from './medals.js';
 import { store, stall, earnings, drops } from './shop.js';
 import { visit } from './chat.js';
 import { usePasskey } from './profile.js';
@@ -568,6 +569,7 @@ function passport(page = 'player') {
             ? 'Profiel wissen?'
             : 'Vliegpas';
   const samePlayer = finished && s.posted.name === profile.name;
+  const showPass = signed && progress?.stats && page !== 'remove';
   const ticket = `<div class="ticket">
  ${portrait(progress, true)}
  <div><small>${signed ? 'Piloot' : 'Gast'} · ${dateLabel(s.day)}</small>
@@ -584,11 +586,13 @@ function passport(page = 'player') {
       btn('player', 'Annuleren', 'primary');
   } else if (signed) {
     body =
-      albumLink(progress) +
-      btn('shop', 'Naar de winkel · ' + drops(progress.coins)) +
-      (profile.provider === 'supabase' ? '<p>Je blijft op dit apparaat ingelogd.</p>' : '') +
+      (showPass
+        ? flightPass(progress, escapeText(profile.name), samePlayer && s.posted.place)
+        : btn('shop', 'Naar de winkel · ' + drops(progress.coins))) +
+      '<div class="pass-actions">' +
+      link('logout', 'Uitloggen') +
       btn('done', 'Verder', 'primary') +
-      btn('logout', 'Uitloggen') +
+      '</div>' +
       (profile.provider === 'passkey' ? link('remove', 'Profiel wissen') : '');
   } else if (page === 'create' || page === 'login') {
     const register = page === 'create';
@@ -629,12 +633,13 @@ function passport(page = 'player') {
   dialog(
     headline,
     '<div class="passport">' +
-      (['create', 'login'].includes(page) ? '' : ticket) +
+      (showPass || ['create', 'login'].includes(page) ? '' : ticket) +
       (page === 'finish' ? earnings(s.reward, progress) : '') +
       body +
       '<p class="alert" role="status" id="accountStatus"></p></div>',
   );
   animatePilot(progress);
+  if (showPass) activatePass(modal, progress, effect);
   if (returnItem) $('.passport').dataset.returnItem = returnItem;
   modal.scrollTop = 0;
   const form = $('#signup');
@@ -644,7 +649,7 @@ function passport(page = 'player') {
       account(page === 'create' ? 'register' : 'passwordLogin', Object.fromEntries(new FormData(form)));
     };
     form.querySelector('input')?.focus({ preventScroll: true });
-  } else $('.passport button')?.focus({ preventScroll: true });
+  } else $(showPass ? '.pass-switch button' : '.passport button')?.focus({ preventScroll: true });
 }
 let authenticating = false;
 async function passwordAccount(action, fields = {}) {
@@ -722,7 +727,7 @@ function finish(s) {
       ${btn('home', 'Startscherm', 'plain')}
     </section>
     <aside class="panel">
-      ${d ? playerButton(s.profile) : ''}
+      ${d || s.profile.signedIn ? playerButton(s.profile) : ''}
       <h3 class="logTitle">${badge('cup')}${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
       <h2>${d ? `#${place} van ${number(total)}` : `${s.history.filter((x) => x.points).length} van 7 goed`}</h2>
       <p class="comparison">${d ? comparison : 'Oefenen telt niet mee voor het klassement.'}</p>
