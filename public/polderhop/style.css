@@ -1800,3 +1800,53 @@ dialog:has(.passport) {
   text-underline-offset:3px;
 }
 .privacy-link:hover { color:var(--cream) }
+
+/* The start screen behaves like a game canvas: no page scrolling or Safari
+   rubber-banding. The result screen and native dialog (a sibling of #world)
+   keep their own normal scrolling. */
+html:has(#world > main > .home),
+body:has(#world > main > .home) {
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+#world:has(> main > .home) {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pinch-zoom;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+/* Leave room for the menu on short phone viewports instead of clipping it. */
+@media (max-width: 620px) and (max-height: 740px) {
+  #world:has(> main > .home) .title {
+    margin-top: 1vh;
+  }
+  #world:has(> main > .home) .title p {
+    margin-top: 1.2vh;
+  }
+}
+@media (max-height: 440px) {
+  #world:has(> main > .home) {
+    padding-top: max(47px, calc(36px + env(safe-area-inset-top)));
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  #world:has(> main > .home) h1 {
+    font-size: clamp(42px, 13vh, 60px);
+  }
+  #world:has(> main > .home) .season-label {
+    min-height: 20px;
+    font-size: 15px;
+  }
+  #world:has(> main > .home) .menu {
+    gap: 3px;
+    padding: 5px 8px;
+  }
+  #world:has(> main > .home) .menu button {
+    min-height: 36px;
+    padding-block: 2px;
+  }
+}
