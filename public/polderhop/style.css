@@ -313,6 +313,8 @@ main,
   container-type: size;
 }
 #koos {
+  /* Safari otherwise paints a dark rectangular tap highlight over the sprite. */
+  -webkit-tap-highlight-color: transparent;
   display: block;
   padding: 0;
   min-height: 0;
