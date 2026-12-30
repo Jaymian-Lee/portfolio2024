@@ -2,6 +2,11 @@
 
 Play at [Polderhop](https://polderhop.jaymian-lee.nl/) (locally at `/polderhop/`) via `POST /api/polderhop`. The app uses the portfolio's configured Redis connection. Include `polderhop:` in future migrations. Keep the persistent daily seed. The fixed Lua compare-and-set script uses GET, SET, EXPIRE, ZADD and HINCRBY. The aggregate reads need HGETALL, ZCARD, ZCOUNT and ZRANGE.
 
+## Production routing checks
+
+- Check that `/polderhop/` on the apex and www hosts returns a 308 to `https://polderhop.jaymian-lee.nl/` and preserves the query string. Start from both Lab pages and verify that `?lab=en` returns to `/lab` and the Dutch link returns to `/nl/lab`.
+- Keep `https://www.jaymian-lee.nl/polderhop/passkey.html` available for the original passkey prompt. The game subdomain handles the challenge and session. The portfolio also loads the pilot and balloon from its own `/polderhop/` assets.
+
 ## Rules and privacy
 
 - Amsterdam midnight determines the day. Seven categories rotate independently. All daily players see the same questions in the same order. Practice avoids today's prompts.
