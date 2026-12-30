@@ -148,6 +148,11 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(claimed.report.top[0].name, 'LeeMaaster');
   assert.equal(claimed.report.total, 1);
   assert.equal(claimed.score, 700);
+  assert.equal(claimed.progress.linkedPoints, 1400);
+  assert.equal(claimed.progress.stats.points,1400);
+  assert.equal(claimed.progress.stats.stars,14);
+  assert.equal(claimed.progress.stats.days,1);
+  assert.equal(claimed.progress.stats.practice,1);
   assert.equal(claimed.progress.coins,0);
   assert.equal((await fly('practice')).progress.coins,7);
   assert.equal((await a.send('wear',{item:'daisy',buy:true})).progress.coins,3);
@@ -155,6 +160,8 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   const again = await b.send('start');
   assert.equal(again.phase, 'finish');
   assert.equal(again.progress.coins,3);
+  assert.equal(again.progress.stats.points,2100);
+  assert.equal(again.progress.linkedPoints,undefined);
   assert.equal(again.progress.equipped.pilot,'daisy');
   assert.deepEqual(again.posted, claimed.posted);
   assert.deepEqual((await b.send('board')).rows, [{ name: 'LeeMaaster', score: 700, place: 1, me: true }]);

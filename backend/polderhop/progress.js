@@ -1,5 +1,5 @@
 'use strict';
-const { album, record, collect } = require('./medals');
+const { album, record, collect, addFlight, credit } = require('./medals');
 const catalog = require('./catalog');
 const { kvPipeline, polderhopSave } = require('../kv');
 const playerId = (user) => (user.account ? 'a' + user.account : 'g' + user.device);
@@ -108,6 +108,33 @@ function wear(p, id, buy) {
   }
   p.equipped[item.slot] = id;
 }
+// Old wallets already have weekly scores but no counters. Recover the most recent
+// practice result and today's answer statistics only from the original server games.
+async function pendingFlights(p, day, device, guest) {
+  const pending = p.pending ?? { days: {} };
+  const missing = Object.entries(p.days).filter(
+    ([date, entry]) => !entry.earned && !entry.counted && !pending.days[date],
+  );
+  const practice = guest && !p.pending && p.flights > Object.keys(p.days).length;
+  if (missing.length || practice) {
+    const prefix = 'polderhop:flight:' + day + ':';
+    const [rawDaily, rawPractice] = await kvPipeline([
+      ['GET', prefix + 'daily:' + device],
+      ['GET', prefix + 'practice:' + device],
+    ]);
+    const daily = rawDaily && JSON.parse(rawDaily);
+    for (const [date, { score }] of missing) {
+      const history = date === day && daily?.score === score && daily.reward?.guest ? daily.history : [];
+      pending.days[date] = addFlight({}, { score, history });
+    }
+    const last = rawPractice && JSON.parse(rawPractice);
+    if (practice && last?.reward?.guest && last.score) pending.practice = addFlight({}, last);
+  }
+  for (const date of Object.keys(pending.days)) {
+    if (Date.parse(day) - Date.parse(date) >= 365 * 86400000) delete pending.days[date];
+  }
+  return pending;
+}
 async function prepare(user, day, landing, order) {
   const canEarn = Boolean(user.account);
   const week = monday(day),
@@ -120,16 +147,52 @@ async function prepare(user, day, landing, order) {
   const data = await kvPipeline(reads);
   const before = data[0],
     other = guest ? data[1] : null;
-  const p = before ? JSON.parse(before) : other ? JSON.parse(other) : fresh(week);
-  let weekly = await settle(p, before ? id : guest || id, week);
-  if (before && other) {
-    const temp = JSON.parse(other);
-    const guestBonus = await settle(temp, guest, week);
-    if (temp.lastWin !== p.lastWin) weekly += guestBonus;
-    merge(p, temp);
+  const temp = other && JSON.parse(other);
+  const p = before ? JSON.parse(before) : fresh(week);
+  const previousPoints = p.pilotStats?.points || 0;
+  let weekly = 0;
+  if (canEarn) {
+    const apply = (pending, fromGuest) => {
+      if (pending.practice) credit(p, day, false, pending.practice);
+      for (const date of Object.keys(pending.days).sort()) {
+        if (fromGuest && (p.days[date] || p.pilotStats?.dates?.includes(date))) {
+          // merge() handles same-week duplicates itself.
+          if (!p.days[date]) temp.flights--;
+          continue;
+        }
+        credit(p, date, true, pending.days[date]);
+      }
+    };
+    apply(await pendingFlights(p, day, user.device, false), false);
+    weekly = await settle(p, id, week);
+    if (temp) {
+      const pending = await pendingFlights(temp, day, user.device, true);
+      if (temp.days[day] && !p.days[day]) {
+        // An already started account game takes precedence over a different browser.
+        const [bound] = await kvPipeline([['GET', 'polderhop:flight:' + day + ':account:' + user.account]]);
+        if (bound && bound !== user.device) {
+          delete temp.days[day];
+          delete pending.days[day];
+          temp.flights--;
+        }
+      }
+      await settle(temp, guest, week);
+      apply(pending, true);
+      if (!before) p.equipped = temp.equipped;
+      merge(p, temp);
+    }
+    for (const entry of Object.values(p.days)) if (!entry.earned) entry.counted = true;
+  } else {
+    p.pending = await pendingFlights(p, day, user.device, true);
+    await settle(p, id, week);
   }
+  const linkedPoints = (p.pilotStats?.points || 0) - previousPoints;
   const first = canEarn && landing?.daily ? Number(data.at(-1)) === 0 : undefined;
   const reward = landing ? land(p, day, landing.score, landing.daily, first, canEarn) : undefined;
+  if (!canEarn && reward?.guest) {
+    if (landing.daily) p.pending.days[day] = addFlight({}, landing);
+    else addFlight((p.pending.practice ??= {}), landing);
+  }
   const advances = reward?.earned ? record(p, day, landing) : [];
   let error, payout;
   if (order?.action === 'collect') {
@@ -145,6 +208,7 @@ async function prepare(user, day, landing, order) {
     advances,
     progress: {
       canEarn,
+      ...(linkedPoints ? { linkedPoints } : {}),
       medals: canEarn ? album(p) : undefined,
       stats: canEarn ? pilotSummary(p, day) : undefined,
       lastMedal: canEarn ? p.lastMedal : undefined,

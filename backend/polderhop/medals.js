@@ -31,26 +31,56 @@ function album(p) {
   }));
 }
 
-// Only called as part of the same conditional write as a scored, signed-in landing.
-function record(p, day, { daily, score, history = [] }) {
-  const old = album(p);
-  const stats = (p.pilotStats ??= {});
-  stats.flights = (stats.flights || 0) + 1;
-  stats.points = (stats.points || 0) + score;
-  stats.best = Math.max(stats.best || 0, score);
-  stats.correct = Math.max(stats.correct || 0, history.filter((r) => r.points > 0).length);
+// Guest wallets keep only counters, never answers. Practice flights can be
+// combined immediately. Daily counters stay separate until dates are deduplicated.
+function addFlight(totals, { score, history = [] }) {
+  totals.flights = (totals.flights || 0) + 1;
+  totals.points = (totals.points || 0) + score;
+  totals.best = Math.max(totals.best || 0, score);
+  totals.correct = Math.max(totals.correct || 0, history.filter((r) => r.points > 0).length);
   let combo = 0;
   for (const { points } of history) {
-    if (points === 100) stats.stars = (stats.stars || 0) + 1;
+    if (points === 100) totals.stars = (totals.stars || 0) + 1;
     combo = points >= 70 ? combo + 1 : 0;
-    stats.combo = Math.max(stats.combo || 0, combo);
+    totals.combo = Math.max(totals.combo || 0, combo);
   }
+  return totals;
+}
+
+function record(p, day, landing) {
+  return credit(p, day, landing.daily, addFlight({}, landing));
+}
+
+function credit(p, day, daily, totals) {
+  const old = album(p);
+  const stats = (p.pilotStats ??= {});
   if (daily) {
+    const dates = new Set(stats.dates);
+    // Seed the last known streak on accounts from before guest transfers.
+    if (!stats.dates && stats.last) {
+      for (let i = 0; i < Math.min(365, stats.chain); i++)
+        dates.add(new Date(Date.parse(stats.last) - i * 86400000).toISOString().slice(0, 10));
+    }
+    if (dates.has(day)) return [];
+    dates.add(day);
     stats.days = (stats.days || 0) + 1;
-    stats.chain = Date.parse(day) - Date.parse(stats.last) === 86400000 ? stats.chain + 1 : 1;
-    stats.last = day;
-    stats.streak = Math.max(stats.streak || 0, stats.chain);
-  } else stats.practice = (stats.practice || 0) + 1;
+    const ordered = [...dates].sort();
+    let run = 0,
+      previous;
+    for (const date of ordered) {
+      run = Date.parse(date) - previous === 86400000 ? run + 1 : 1;
+      previous = Date.parse(date);
+      stats.streak = Math.max(stats.streak || 0, run);
+    }
+    // Preserve uninterrupted streaks even if older dates have aged out.
+    if (Date.parse(day) - Date.parse(stats.last) === 86400000) run = Math.max(run, stats.chain + 1);
+    if (!stats.last || day > stats.last) stats.last = day;
+    stats.chain = Math.max(run, day < stats.last ? stats.chain : 0);
+    stats.streak = Math.max(stats.streak, stats.chain);
+    stats.dates = ordered.filter((d) => Date.parse(stats.last) - Date.parse(d) < 365 * 86400000);
+  } else stats.practice = (stats.practice || 0) + totals.flights;
+  for (const key of ['flights', 'points', 'stars']) stats[key] = (stats[key] || 0) + (totals[key] || 0);
+  for (const key of ['best', 'correct', 'combo']) stats[key] = Math.max(stats[key] || 0, totals[key] || 0);
   const advances = album(p).filter((m, i) => m.value > old[i].value);
   const latest = advances.findLast((m) => m.value === m.goal);
   if (latest) p.lastMedal = latest.id;
@@ -65,4 +95,4 @@ function collect(p, id) {
   p.coins += payout;
   return { payout };
 }
-module.exports = { album, record, collect };
+module.exports = { album, record, collect, addFlight, credit };

@@ -26,7 +26,7 @@ export function earnings(reward, p) {
   if (!gift && !p.canEarn)
     return `<button class="loot" data-action="shop">${drop}<span>Druppels sparen?<small>Maak een account aan of log in.</small></span><strong>Winkel ›</strong></button>`;
   if (!gift && !earned && reward?.guest)
-    return `<button class="loot" data-action="shop">${drop}<span>Gastvlucht<small>Je spaart vanaf je volgende vlucht.</small></span><strong>Winkel ›</strong></button>`;
+    return `<button class="loot" data-action="shop">${drop}<span>Gastvlucht<small>Je punten staan op je vliegpas.</small></span><strong>Winkel ›</strong></button>`;
   const note = gift
     ? 'Cadeau · ' + gift + (bonus ? ' · +10 voor #1' : '')
     : earned
@@ -67,7 +67,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
    progress.canEarn
      ? ''
      : `<div class="drop-account">
-  <p>Maak een account aan om druppels te verdienen.</p>
+  <p>Met een account bewaar je je punten en spaar je druppels.</p>
   <div><button class="primary" data-action="create">Account maken</button><button data-action="login">Inloggen</button></div>
  </div>`
  }

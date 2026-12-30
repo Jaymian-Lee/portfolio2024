@@ -636,15 +636,17 @@ function passport(page = 'player', linkEmail = '') {
       (returnItem ? link('returnShop', 'Terug naar de winkel') : link('player', 'Terug'));
   } else {
     const intro =
-      finished && samePlayer
-        ? 'Je score staat al in het klassement. Wil je er je eigen naam bij zetten?'
-        : finished
-          ? 'Je bent uitgelogd. De gespeelde dagvlucht blijft in het klassement staan.'
-          : 'Je komt na je dagvlucht automatisch in het klassement. Je gastnaam wisselt elke dag. Wil je een vaste naam?';
+      mode === 'practice' && state?.phase === 'finish'
+        ? 'Je hebt ' + number(state.score) + ' punten gescoord tijdens het oefenen.'
+        : finished && samePlayer
+          ? 'Je score staat al in het klassement. Wil je er je eigen naam bij zetten?'
+          : finished
+            ? 'Je bent uitgelogd. De gespeelde dagvlucht blijft in het klassement staan.'
+            : 'Je komt na je dagvlucht automatisch in het klassement. Je gastnaam wisselt elke dag. Wil je een vaste naam?';
     body =
       '<p>' +
       intro +
-      ' Maak een account aan of log in om vanaf je volgende vlucht medailles en druppels te verdienen. Je collectie en saldo gaan mee.' +
+      ' Log in of registreer je om je punten en medailles op je vliegpas te bewaren. Vanaf je volgende vlucht spaar je ook druppels.' +
       '</p>' +
       (withGoogle ? googleButton : '') +
       btn('create', 'Registreren', 'primary') +
@@ -658,7 +660,9 @@ function passport(page = 'player', linkEmail = '') {
   }
   dialog(
     headline,
-    '<div class="passport">' +
+    '<div class="passport"' +
+      (['login', 'create', 'googleLink'].includes(page) ? ' data-auth-screen' : '') +
+      '>' +
       (showPass || ['create', 'login', 'googleLink', 'pilotName'].includes(page) ? '' : ticket) +
       (page === 'finish' ? earnings(s.reward, progress) : '') +
       body +
@@ -722,11 +726,14 @@ async function account(action, fields) {
       const r = await api(action);
       if (r.error) throw Error(r.error);
     }
+    const practiceResult = inResults && mode === 'practice' && !['logout', 'deleteProfile'].includes(action);
+    // Bind any guest day flight before returning to the practice recap.
+    if (practiceResult) daily = await api('status', { mode: 'daily' });
+    else mode = 'daily';
     modal.close();
-    const practiceResult = (returnItem || action === 'pilotName') && inResults && mode === 'practice';
-    if (!practiceResult) mode = 'daily';
     await send(inResults ? 'refresh' : 'status');
     if (practiceResult && daily) daily.profile = state.profile;
+    const linked = (practiceResult ? daily.progress?.linkedPoints : 0) || progress?.linkedPoints;
     if (returnItem && state?.profile?.signedIn) await shop(null, returnItem);
     else if (action === 'google' && daily?.profile?.chooseName) passport('pilotName');
     else if (action === 'pilotName') passport('player');
@@ -735,7 +742,9 @@ async function account(action, fields) {
         ? 'Uitgelogd.'
         : action === 'deleteProfile'
           ? 'Profiel verwijderd.'
-          : 'Welkom, ' + daily.profile.name + '!',
+          : linked
+            ? number(linked) + ' punten op je vliegpas gezet!'
+            : 'Welkom, ' + daily.profile.name + '!',
     );
   } catch (e) {
     if (action === 'google' && $('.google-login') && modal.open)
@@ -768,7 +777,7 @@ function finish(s) {
       ${btn('home', 'Startscherm', 'plain')}
     </section>
     <aside class="panel">
-      ${d || s.profile.signedIn ? playerButton(s.profile) : ''}
+      ${playerButton(s.profile)}
       <h3 class="logTitle">${badge('cup')}${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
       <h2>${d ? `#${place} van ${number(total)}` : `${s.history.filter((x) => x.points).length} van 7 goed`}</h2>
       <p class="comparison">${d ? comparison : 'Oefenen telt niet mee voor het klassement.'}</p>
@@ -850,7 +859,7 @@ modal.oncancel = (e) => {
 };
 $('#close').onclick = () => modal.close();
 modal.onclick = (e) => {
-  if (e.target === modal && !authenticating) modal.close();
+  if (e.target === modal && !authenticating && !modal.querySelector('[data-auth-screen]')) modal.close();
 };
 const lab = $('#lab');
 if (new URLSearchParams(location.search).get('lab') === 'en') lab.href = '/lab';

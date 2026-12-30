@@ -36,7 +36,7 @@ function stats(p, nextTitle) {
     ['Volgende titel', nextTitle || 'Maximaal'],
   ];
   return `<dl>${lines.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    <p>Vluchtstatistieken tellen vanaf de invoering van medailles. Je moet ingelogd zijn en bij oefenen minstens één antwoord goed hebben.</p>`;
+    <p>Ook gekoppelde gastpunten tellen mee. Oefenvluchten tellen vanaf één goed antwoord.</p>`;
 }
 
 export function flightPass(p, name, place) {
