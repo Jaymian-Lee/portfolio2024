@@ -1,7 +1,10 @@
 import { shopBoat } from './booth.js';
+import { landscape } from './landscape.js';
 // The sky is one continuous pixel map. Render the terrain once per viewport,
 // then move the camera and animate the sails, water, flock and stars separately.
-export function panorama(canvas) {
+export function panorama(canvas, initial) {
+  let theme = initial,
+    scenery;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const ctx = canvas.getContext('2d', { alpha: false });
   const shop = shopBoat(ctx);
@@ -122,11 +125,11 @@ export function panorama(canvas) {
       [0.32, '#101427'],
       [0.46, '#101c36'],
       [0.6, '#23345a'],
-      [0.71, '#564977'],
-      [0.8, '#976383'],
-      [0.87, '#d68980'],
-      [0.945, '#ffb37c'],
-      [1, '#ffdd98'],
+      [0.71, theme.sky[0]],
+      [0.8, theme.sky[1]],
+      [0.87, theme.sky[2]],
+      [0.945, theme.sky[3]],
+      [1, theme.sky[4]],
     ])
       g.addColorStop(p, c);
     rect(0, 0, w, map.height, g);
@@ -190,11 +193,17 @@ export function panorama(canvas) {
     clouds(-1.5, 0.27, '#9382b48a', '#373b71b3', h * 0.3);
     clouds(-0.98, 0.17, '#fbafb77d', '#6d59899e', h * 0.24);
     clouds(-0.57, 0.14, '#ffc39999', '#a55877ba', h * 0.22);
-    glow(sun, bank - h * 0.063, h * 0.52, '#ffce658a');
-    glow(sun, bank - h * 0.063, h * 0.19, '#fff37ac0');
-    disc(sun, bank - h * 0.063, h * 0.043, '#fffac4');
-    clouds(-0.32, 0.11, '#ffd8a080', '#d5737191', h * 0.15);
-    clouds(-0.19, 0.065, '#fff0bf91', '#e8826999', h * 0.15);
+    const dusk = theme.night;
+    const orb = bank - h * (dusk ? 0.12 : 0.073);
+    glow(sun, orb, h * 0.52, dusk ? '#bcbaff52' : '#ffce658a');
+    glow(sun, orb, h * 0.19, dusk ? '#fff1bb88' : '#fff37ac0');
+    disc(sun, orb, h * 0.043, dusk ? '#fff1d3' : '#fffac4');
+    if (dusk) {
+      disc(sun - h * 0.014, orb - h * 0.013, h * 0.008, '#dbcadd');
+      disc(sun + h * 0.019, orb + h * 0.008, h * 0.012, '#e8d9d4');
+    }
+    clouds(-0.32, 0.11, '#ffede880', theme.sky[1] + '91', h * 0.15);
+    clouds(-0.19, 0.065, '#fff0df91', theme.sky[2] + '99', h * 0.15);
     for (let i = 0; i < w * 0.3; i++) {
       const y = bank - random() ** 2 * 0.21 * h;
       rect(random() * w, y, random() * h * 0.12, 1, pick(['#fff5c140', '#f38c7540']));
@@ -274,6 +283,11 @@ export function panorama(canvas) {
       rect(x - b + edge, y - size - j, 2 * b - edge, 1, '#251f36');
       rect(x - b + edge, y - size - j, 2 * (b - edge), 1, wall);
       rect(x - b + edge, y - size - j, 1, 1, '#eb9964');
+      if (theme.season === 'winter') {
+        rect(x - b + edge, y - size - j, 3, 1, '#e1faff');
+        rect(x + b - edge, y - size - j, 2, 1, '#a5cbef');
+        if (j === roof - 1) rect(x, y - size - j - 1, b + 1, 2, '#d7f0ff');
+      }
     }
     rect(x - 2, y - size - roof, 4, 2, '#372539');
     rect(x + b, y - size - roof, 2, roof, '#2c2338');
@@ -323,17 +337,21 @@ export function panorama(canvas) {
         }
       }
     }
+    scenery.trees(bank);
     windmill(millX, bank - radius * 1.56, radius, false);
     for (let x = w * 0.766; x < w; x += floor(h * 0.062) + 2)
       house(x, bank - h * 0.014, h * (0.05 + random() * 0.034));
     const flagX = 0.94 * w;
     rect(flagX, bank - 0.174 * h, 1, h * 0.16, '#2a2438');
+    if (theme.effects.includes('orange')) rect(flagX, bank - 0.174 * h - 3, 21, 2, '#ff8118');
     ['#bf4040', '#ffedc8', '#39467b'].forEach((c, i) => rect(flagX, bank - 0.174 * h + i * 3, 14, 3, c));
     for (let i = 0; i < w; i++) {
       const d = Math.min(i, w - i) / w;
       if (d < 0.32) rect(i, bank - 1 - random() * (0.32 - d) * 0.064 * h, 1, h * 0.023, '#211f36');
     }
     rect(0, bank, w, 2, '#442e48');
+    if (theme.season === 'winter') rect(0, bank - 1, w, 1, '#c7e9ff');
+    scenery.bank(bank, true);
   }
   function foreground() {
     // Near-bank rushes and red tulips.
@@ -345,21 +363,18 @@ export function panorama(canvas) {
       const end = x + (random() - 0.5) * h * 0.056;
       line(x, map.height, end, y, color);
       if (i % 5 === 0) rect(end - 1, y - 5, 2, 7, '#151826');
-      if (i % 13 === 0) {
-        rect(end - 2, y - 3, 5, 4, '#912f46');
-        rect(end - 2, y - 4, 2, 3, '#e85144');
-        rect(end + 2, y - 4, 1, 2, '#fa8655');
-      }
+      if (i % 13 === 0) scenery.plant(end, y, i);
     }
+    scenery.bank(map.height);
   }
   let plants;
   const reflection = document.createElement('canvas'),
     mirror = reflection.getContext('2d');
-  function resize() {
+  function resize(force = false) {
     const pixel = Math.max(1.65, innerWidth / 760, Math.min(innerWidth / 310, innerHeight / 378));
     const width = round(innerWidth / pixel),
       height = round(innerHeight / pixel);
-    if (w === width && h === height) {
+    if (!force && w === width && h === height) {
       shop.layout(w, h, bank - top);
       return;
     }
@@ -376,14 +391,12 @@ export function panorama(canvas) {
     map.width = w;
     map.height = top + h;
     seed = 14289;
+    scenery = landscape(theme, w, h, { rect, line, disc, glow });
     brush = sky;
     heavens();
     shore();
     const water = sky.createLinearGradient(0, bank, 0, map.height);
-    water.addColorStop(0, '#c28276');
-    water.addColorStop(0.17, '#53667a');
-    water.addColorStop(0.58, '#21485d');
-    water.addColorStop(1, '#102137');
+    [0, 0.17, 0.58, 1].forEach((stop, i) => water.addColorStop(stop, theme.water[i]));
     rect(0, bank + 1, w, map.height - bank, water);
     for (let i = 0; i < w * 3; i++) {
       const distance = random() ** 1.5 * h * 0.44;
@@ -427,12 +440,13 @@ export function panorama(canvas) {
       }
     }
     ctx.globalAlpha = 1;
-    shop.draw(t, y);
+    shop.draw(t, y, theme);
     ctx.drawImage(plants, 0, y - round(h * 0.56));
   }
   function paint(t) {
     const offset = round(top * (1 - camera));
     ctx.drawImage(map, 0, offset, w, h, 0, 0, w, h);
+    scenery.air(t, bank - offset);
     if (bank - offset < h + radius * 3) waterline(bank - offset, t);
     for (const [x, y] of stars) {
       const b = sin(t * 1.7 + x);
@@ -442,7 +456,7 @@ export function panorama(canvas) {
       rect(x, y - offset - 1, 1, 3, '#fcfff2');
     }
     ctx.globalAlpha = 1;
-    if (camera < 0.443) {
+    if (camera < 0.443 && !theme.night) {
       for (let i = 0; i < 9; i++) {
         const x = ((t * 4 + 0.67 * w + i * 7) % (w + 80)) - 40,
           y = round(0.367 * h + abs(i - 4) * 3 + sin(t + i) * 1.5 + (top - offset) * 0.33);
@@ -462,7 +476,8 @@ export function panorama(canvas) {
         ctx.globalAlpha = 1;
       }
     }
-    for (let i = 1; i < 45; i++) {
+    scenery.dust(ctx, t, top - offset);
+    for (let i = 1; i < 24; i++) {
       const x = (i * 371 + sin(t * 0.4 + i) * 6) % w,
         y = (i * 763 + top - offset + cos(t * 0.55 + i) * 7) % h;
       ctx.globalAlpha = clamp(sin(t + i * 32)) * 0.84;
@@ -476,7 +491,7 @@ export function panorama(canvas) {
       x = w / 2,
       y = h * 0.49;
     const hue = launch === 6 ? '#ffd352' : launch === 5 ? '#ffa3d8' : '#c7a2ff';
-    const palette = ['#fff5cd', hue, '#fffef3', hue, '#ff9348'];
+    const palette = ['#fff5cd', hue, '#fffef3', hue, theme.accent];
     const speed = clamp((p - 0.1) * 5) * clamp((0.88 - p) * 3);
     ctx.globalAlpha = speed * 0.9;
     // Nearer streaks cross the screen much faster than the distant stars.
@@ -548,7 +563,7 @@ export function panorama(canvas) {
     debounce = setTimeout(resize, 90);
   });
   reduced.addEventListener('change', restart);
-  return (progress, level) => {
+  function ascend(progress, level) {
     if (progress === 0 && document.querySelector('.stall')) shop.layout(w, h, bank - top);
     if (progress === goal && !level && (launch || (camera === goal && !reduced.matches))) return;
     launch = level >= 4 && !reduced.matches ? level : 0;
@@ -559,5 +574,11 @@ export function panorama(canvas) {
       camera = from = progress;
       paint(reduced.matches ? 0 : last * 0.001);
     }
-  };
+  }
+  function changeTheme(next) {
+    if (theme.key === next.key) return;
+    theme = next;
+    resize(true);
+  }
+  return { ascend, changeTheme };
 }

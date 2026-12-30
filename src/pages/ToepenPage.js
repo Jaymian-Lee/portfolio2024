@@ -5,6 +5,8 @@ import FloatingUtilityBar from '../components/FloatingUtilityBar';
 import LabBackLink from '../components/LabBackLink';
 import { createBreadcrumbSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from '../data/seo';
 import { getAlternateLocalePaths, getLanguageSwitchPath, getLocaleFromPathname, localizePath } from '../utils/locale';
+import ScoreboardHistory from '../components/ScoreboardHistory';
+import { readScoreboard } from '../utils/scoreboard';
 import './ToepenPage.css';
 
 const STORAGE_STATE_KEY = 'toepen-state-v1';
@@ -209,8 +211,8 @@ const detectBrowserTheme = () => {
 
 function ToepenPage() {
   const [nameInput, setNameInput] = useState('');
-  const [state, setState] = useState(createInitialState);
-  const [history, setHistory] = useState([]);
+  const [state, setState] = useState(() => readScoreboard(STORAGE_STATE_KEY, createInitialState));
+  const [history, setHistory] = useState(() => readScoreboard(STORAGE_HISTORY_KEY, () => []));
   const location = useLocation();
   const navigate = useNavigate();
   const language = getLocaleFromPathname(location.pathname);
@@ -221,18 +223,6 @@ function ToepenPage() {
     if (saved === 'dark' || saved === 'light') return saved;
     return detectBrowserTheme();
   });
-
-  useEffect(() => {
-    try {
-      const savedState = localStorage.getItem(STORAGE_STATE_KEY);
-      const savedHistory = localStorage.getItem(STORAGE_HISTORY_KEY);
-      if (savedState) setState(JSON.parse(savedState));
-      if (savedHistory) setHistory(JSON.parse(savedHistory));
-    } catch {
-      setState(createInitialState());
-      setHistory([]);
-    }
-  }, []);
 
   useEffect(() => {
     localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(state));
@@ -564,27 +554,7 @@ function ToepenPage() {
           </section>
         )}
 
-        <section className="toepen-card">
-          <h2>{t.history}</h2>
-          {history.length === 0 ? (
-            <p>{t.noHistory}</p>
-          ) : (
-            <div className="history-list">
-              {history.map((item) => (
-                <article key={item.id}>
-                  <p><strong>{new Date(item.finishedAt).toLocaleString(language === 'nl' ? 'nl-NL' : 'en-US')}</strong> · {t.endScore} {item.targetScore}</p>
-                  <ol>
-                    {item.results.map((row) => (
-                      <li key={`${item.id}-${row.name}-${row.place}`}>
-                        #{row.place} {row.name} ({row.score})
-                      </li>
-                    ))}
-                  </ol>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
+        <ScoreboardHistory history={history} language={language} t={t} />
 
         <details className="toepen-guide">
           <summary>

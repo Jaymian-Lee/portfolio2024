@@ -1,4 +1,5 @@
-const { isKvConfigured, kvCommand } = require('../kv');
+const { readRankings } = require('./rankings');
+const { isKvConfigured, kvCommand, kvPipeline } = require('../kv');
 const { evaluateGuess, getDailyWord, getTodayKey, normalizeWord } = require('./game');
 const SCORE_FACTOR = 10 ** 13;
 const DURATION_MULTIPLIER = 1000;
@@ -80,45 +81,25 @@ function compareLeaderboardEntries(a, b) {
   return Number(a.submittedAt || 0) - Number(b.submittedAt || 0);
 }
 
-async function getLeaderboardEntries(dateKey, language) {
-  const key = leaderboardKey(dateKey, language);
-  const namesKey = leaderboardNamesKey(dateKey, language);
-
-  const zrangeResult = await kvCommand(['zrange', key, '0', '-1', 'WITHSCORES']);
-  const pairs = Array.isArray(zrangeResult) ? zrangeResult : [];
-  if (pairs.length === 0) return [];
-
-  const members = [];
-  const scores = [];
-  for (let i = 0; i < pairs.length; i += 2) {
-    members.push(String(pairs[i]));
-    scores.push(Number(pairs[i + 1]));
-  }
-
-  const names = await kvCommand(['hmget', namesKey, ...members]);
-  const historyRecords = await Promise.all(
-    members.map(async (member) => {
-      try {
-        const raw = await kvCommand(['HGET', userHistoryKey(member, language), dateKey]);
-        return raw ? JSON.parse(String(raw)) : null;
-      } catch {
-        return null;
-      }
-    })
-  );
-
-  const ranked = members.map((member, index) => ({
-    name: (Array.isArray(names) ? names[index] : null) || member,
-    attempts: decodeAttempts(scores[index]),
-    ...decodeScoreMeta(scores[index]),
-    result: historyRecords[index]?.result === 'failed'
-      ? 'failed'
-      : (historyRecords[index]?.result === 'won' ? 'won' : (decodeAttempts(scores[index]) >= 6 ? 'failed' : 'won'))
-  }));
+function rankEntries(entries) {
+  const ranked = entries.map(({ name, score, result }) => {
+    const attempts = decodeAttempts(score);
+    return {
+      name,
+      attempts,
+      ...decodeScoreMeta(score),
+      result: result === 'failed' || result === 'won' ? result : attempts >= 6 ? 'failed' : 'won'
+    };
+  });
 
   return ranked
     .filter((entry) => !isCheatScore(entry.attempts, entry.durationMs))
     .sort(compareLeaderboardEntries);
+}
+
+async function getLeaderboardEntries(dateKey, language) {
+  const [row] = await readRankings([dateKey], language, kvPipeline, rankEntries);
+  return row.entries;
 }
 
 function getMonthDateKeys(dateKey) {
@@ -146,7 +127,7 @@ async function getOverview(dateKey, language) {
 
   const weekDateKeys = getWeekDateKeys(dateKey);
   const overviewDateKeys = Array.from(new Set([...getMonthDateKeys(dateKey), ...weekDateKeys]));
-  const rows = await Promise.all(overviewDateKeys.map(async (key) => ({ dateKey: key, entries: await getLeaderboardEntries(key, language) })));
+  const rows = await readRankings(overviewDateKeys, language, kvPipeline, rankEntries);
   const entries = rows.find((row) => row.dateKey === dateKey)?.entries || [];
   const monthlyWorldRecord = rows
     .filter((row) => row.entries[0])

@@ -6,6 +6,8 @@ import AnimatedIcon from '../components/AnimatedIcon';
 import LabBackLink from '../components/LabBackLink';
 import { createBreadcrumbSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from '../data/seo';
 import { getAlternateLocalePaths, getLanguageSwitchPath, getLocaleFromPathname, localizePath } from '../utils/locale';
+import ScoreboardHistory from '../components/ScoreboardHistory';
+import { readScoreboard } from '../utils/scoreboard';
 import './ToepenPage.css';
 
 const STATE_KEY = 'pesten-scoreboard-state-v1';
@@ -96,8 +98,8 @@ const copy = {
 
 export default function PestenPage() {
   const [nameInput, setNameInput] = useState('');
-  const [state, setState] = useState(initialState);
-  const [history, setHistory] = useState([]);
+  const [state, setState] = useState(() => readScoreboard(STATE_KEY, initialState));
+  const [history, setHistory] = useState(() => readScoreboard(HISTORY_KEY, () => []));
   const location = useLocation();
   const navigate = useNavigate();
   const language = getLocaleFromPathname(location.pathname);
@@ -106,18 +108,6 @@ export default function PestenPage() {
   const alternatePaths = getAlternateLocalePaths(canonicalPath);
   const [theme, setTheme] = useState(() => localStorage.getItem('portfolio-theme') === 'light' ? 'light' : 'dark');
   const t = copy[language] || copy.en;
-
-  useEffect(() => {
-    try {
-      const savedState = localStorage.getItem(STATE_KEY);
-      const savedHistory = localStorage.getItem(HISTORY_KEY);
-      if (savedState) setState(JSON.parse(savedState));
-      if (savedHistory) setHistory(JSON.parse(savedHistory));
-    } catch {
-      setState(initialState());
-      setHistory([]);
-    }
-  }, []);
 
   useEffect(() => { localStorage.setItem(STATE_KEY, JSON.stringify(state)); }, [state]);
   useEffect(() => { localStorage.setItem(HISTORY_KEY, JSON.stringify(history)); }, [history]);
@@ -193,7 +183,8 @@ export default function PestenPage() {
           <div className="toepen-row"><button type="button" onClick={startGame} disabled={setupPlayers.length < 2}>{t.startGame}</button><button type="button" className="ghost" onClick={clearAll}>{t.resetAll}</button></div>
         </section>
         {game && <section className="toepen-card"><h2>{t.runningGame}</h2><p>{t.endScore}: <strong>{game.targetScore}</strong></p>{game.finished ? <p className="winner">{t.winner}: <strong>{winnerName}</strong></p> : <p>{t.active}: {activePlayers.map((player) => player.name).join(', ')}</p>}<ul className="toepen-scores">{game.players.map((player) => <li key={player.id} className={player.eliminated ? 'out' : ''}><div className="toepen-score-badge" aria-label={`${t.score} ${player.score}`}>{player.score}</div><div className="toepen-player-main"><strong>{player.name}</strong>{player.eliminated && <p>{t.eliminated} ({t.place} {player.place})</p>}</div><div className="toepen-score-actions"><button type="button" disabled={game.finished || player.eliminated || player.score === 0} onClick={() => changeScore(player.id, -1)}>−1</button><button type="button" disabled={game.finished || player.eliminated} onClick={() => changeScore(player.id, 1)}>+1</button></div></li>)}</ul><button type="button" className="ghost" onClick={() => setState((previous) => ({ ...previous, game: null }))}>{t.newGame}</button></section>}
-        <section className="toepen-card"><h2>{t.history}</h2>{history.length === 0 ? <p>{t.noHistory}</p> : <div className="history-list">{history.map((item) => <article key={item.id}><p><strong>{new Date(item.finishedAt).toLocaleString(isNl ? 'nl-NL' : 'en-US')}</strong> · {t.endScore} {item.targetScore}</p><ol>{item.results.map((row) => <li key={`${item.id}-${row.name}`}>#{row.place} {row.name} ({row.score})</li>)}</ol></article>)}</div>}</section>
+        <ScoreboardHistory history={history} language={language} t={t} />
+
         <details className="toepen-guide"><summary><span className="toepen-guide-summary-copy"><small>{t.guide.eyebrow}</small><strong>{t.guide.title}</strong></span><span className="toepen-guide-toggle" aria-hidden="true"><AnimatedIcon name="plus" size={18} /></span></summary><div className="toepen-guide-body"><p className="toepen-guide-lead">{t.guide.lead}</p><div className="toepen-guide-basics"><section><h2>{t.guide.roundsTitle}</h2><p>{t.guide.roundsText}</p></section><section><h2>{t.guide.rulesTitle}</h2><p>{t.guide.rulesText}</p></section></div><section className="toepen-guide-score"><h2>{t.guide.gameTitle}</h2><ol className="toepen-guide-steps">{t.guide.gameSteps.map((step, index) => <li key={step.title}><span>0{index + 1}</span><div><h3>{step.title}</h3><p>{step.text}</p></div></li>)}</ol></section><section className="toepen-guide-actions" aria-label={t.guide.rulesTitle}>{t.guide.actions.map((action) => <article key={action.card}><span>{action.card === 'joker' ? <AnimatedIcon name="sparkles" size={18} /> : action.card}</span><div><h3>{action.title}</h3><p>{action.text}</p></div></article>)}</section><section className="toepen-guide-score"><h2>{t.guide.scoreTitle}</h2><ol className="toepen-guide-steps">{t.guide.steps.map((step, index) => <li key={step.title}><span>0{index + 1}</span><div><h3>{step.title}</h3><p>{step.text}</p></div></li>)}</ol></section><aside className="toepen-guide-example"><p>{t.guide.exampleTitle}</p><strong>7 + 3 = 10</strong><span>{t.guide.exampleText}</span></aside><p className="toepen-guide-note">{t.guide.note}</p></div></details>
       </div>
       <FloatingUtilityBar language={language} onToggleLanguage={() => navigate(getLanguageSwitchPath(location.pathname, isNl ? 'en' : 'nl', location.search, location.hash))} theme={theme} onToggleTheme={() => setTheme((previous) => previous === 'dark' ? 'light' : 'dark')} askLabel={isNl ? 'Mail' : 'Email'} askAriaLabel={isNl ? 'Stuur een e-mail' : 'Send an email'} onAsk={() => { window.location.href = 'mailto:info@jaymian-lee.nl'; }} />

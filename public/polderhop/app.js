@@ -5,6 +5,8 @@ import { visit } from './chat.js';
 import { showGoogle } from './google.js';
 import { usePasskey } from './profile.js';
 import { panorama } from './sky.js';
+import { localDay, scenery } from './seasons.js';
+import { ribbon, tint, almanac } from './almanac.js';
 import { pilotAnimator } from './pilot.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
@@ -171,7 +173,8 @@ const startup = api('status', { stock: true });
 const pilot = $('#pilot');
 const koos = $('#koos');
 let progress;
-const react = pilotAnimator(koos, () => progress?.equipped);
+let today = scenery(localDay()), motif;
+const react = pilotAnimator(koos, () => ({ ...progress?.equipped, motif }));
 function updateProgress(p) {
   progress = p;
   if (p.weekly) toast('Weekwinnaar! +' + p.weekly + ' druppels voor Koos.');
@@ -237,7 +240,15 @@ const tier = (points) => scale().indexOf(points);
 const maximum = () => scale().at(-1);
 const ceiling = () => maximum() * 7;
 const alt = (s) => number(s.score * 10) + ' m';
-const ascend = panorama($('#land'));
+const {ascend, changeTheme} = panorama($('#land'),today);
+function decorate(scene) {
+  tint(scene);
+  changeTheme(scene);
+  motif = scene.effects.includes('orange') ? 'crown' : scene.effects.includes('hearts') ? 'heart'
+    : scene.night ? 'star' : scene.symbol === 'flower' ? 'tulip' : scene.symbol;
+  react('idle');
+}
+decorate(today);
 const zone = (score) => {
   const progress = score / ceiling();
   return progress < 0.07
@@ -288,7 +299,7 @@ function home() {
         ? 'Vlieg verder'
         : 'Start dagvlucht';
   main.innerHTML = `<div class="home"><div class="title">
-    <div class="kicker">De dagelijkse Nederlandquiz</div>
+    ${ribbon(today)}
     <h1>Polder<span>hop</span></h1>
     <p>Hoe zeldzamer je antwoord, hoe hoger je vliegt.</p>
     </div>
@@ -846,6 +857,7 @@ function finish(s) {
   main.innerHTML = `<div class="summary">
     <section class="panel finalCard">
       <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
+      <div class="flight-season">✦ ${today.name} · ${zone(s.score)}</div>
       <div class="total">${s.score}<small>pt</small><span>${badge('balloon')}${alt(s)}</span></div>
       ${arrivalCard(progress, s.advances, !d)}
       ${earnings(s.reward, progress, !d)}<div class="breakdown">${s.history.map(details).join('')}</div>
@@ -907,6 +919,10 @@ async function send(action, extra = {}, initial = null) {
       if (progress.weekly) toast('Weekwinnaar! +' + progress.weekly + ' druppels voor Koos.');
     }
     if (mode === 'daily') daily = s;
+    if (today.day !== s.day) {
+      today = scenery(s.day);
+      decorate(today);
+    }
     $('time').textContent = dateLabel(s.day);
     if (s.phase === 'home' || (action === 'status' && !extra.expired)) {
       home();
@@ -1039,7 +1055,7 @@ async function share() {
   const tiles = state.history.map((r) => ['⬜', '🟫', '🟩', '🟦', '🟪', '🟥', '🟨'][tier(r.points)]).join('');
   const text =
     '🐸 Polderhop · ' +
-    (mode === 'practice' ? 'Oefenvlucht' : dateLabel(state.day)) +
+    (mode === 'practice' ? 'Oefenvlucht' : dateLabel(state.day)) + ' · ' + today.name +
     ' · ' +
     state.score +
     ' pt · ' +
@@ -1069,6 +1085,9 @@ document.addEventListener('click', (e) => {
     return;
   }
   switch (button.dataset.action) {
+    case 'calendar':
+      almanac(today,dialog,decorate);
+      break;
     case 'home':
       modal.close();
       home();
@@ -1109,7 +1128,7 @@ document.addEventListener('click', (e) => {
       if (button.classList.contains('stall')) {
         boardVersion++;
         effect();
-        visit({ dialog, profile: daily?.profile, progress, state, shop, effect, api });
+        visit({ dialog, profile: daily?.profile, progress, state, shop, effect, api, today });
       } else shop(button.classList.contains('gift') ? state?.reward?.gift : null);
       break;
     case 'week':
@@ -1146,12 +1165,15 @@ document.addEventListener('click', (e) => {
 });
 home();
 send('status', {}, startup);
-setInterval(() => {
+function refreshDay() {
   if (
     !world.className &&
     !modal.open &&
     !document.hidden &&
-    daily?.day !== new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' }).format(new Date())
+    daily?.day !== localDay()
   )
     send('status');
-}, 60000);
+}
+setInterval(refreshDay, 60000);
+document.addEventListener('visibilitychange',refreshDay);
+modal.addEventListener('close',refreshDay);

@@ -1,12 +1,7 @@
-const nspell = require('nspell');
+const { loadDictionary } = require('./dictionary');
 
 const COMBINING_MARKS_REGEX = /[\u0300-\u036f]/g;
 const SPELLCHECK_WORD_LENGTH = 5;
-
-const wordSpellcheckers = {
-  en: null,
-  nl: null
-};
 
 const wordValidityCache = {
   en: new Map(),
@@ -22,18 +17,6 @@ function normalizeSpellcheckWord(value) {
     .toLowerCase()
     .normalize('NFD')
     .replace(COMBINING_MARKS_REGEX, '');
-}
-
-async function loadDictionary(language) {
-  const normalizedLanguage = normalizeLanguage(language);
-  if (wordSpellcheckers[normalizedLanguage]) return wordSpellcheckers[normalizedLanguage];
-
-  const dictionaryName = normalizedLanguage === 'nl' ? 'dictionary-nl' : 'dictionary-en';
-  const module = await import(dictionaryName);
-  const dict = module?.default || module;
-  const spellchecker = nspell(dict);
-  wordSpellcheckers[normalizedLanguage] = spellchecker;
-  return spellchecker;
 }
 
 async function isValidWord(language, word) {

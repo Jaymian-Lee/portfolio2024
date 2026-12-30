@@ -19,6 +19,11 @@ async function prepare(t) {
     '404.html': '<meta name="robots" content="noindex,follow"><title>Not found</title>',
     'word-lee/index.html': '<link rel="canonical" href="https://www.jaymian-lee.nl/word-lee">',
     'nl/word-lee/index.html': '<link rel="canonical" href="https://www.jaymian-lee.nl/nl/word-lee">',
+    'static/js/main.1234abcd.js': 'plain',
+    'static/js/main.1234abcd.js.br': 'encoded',
+    'static/css/42.56789abc.chunk.css': 'style',
+    'static/css/42.56789abc.chunk.css.br': 'compressed style',
+    'static/js/app.js': 'unversioned',
     'static/demo.mp4': '1234567890'
   })) {
     const target = join(temp, file);
@@ -50,6 +55,15 @@ test('Vercel rewrite, 404, locale redirect, static HEAD and byte-range contracts
   const app = await start(await prepare(t), (req, res) =>
     res.status(200).json({ query: req.query, url: req.url, body: req.body }));
   t.after(app.close);
+  for (const [file, body] of [['/static/js/main.1234abcd.js', 'encoded'], ['/static/css/42.56789abc.chunk.css', 'compressed style']]) {
+    const asset = await app.call(file, { headers: { 'Accept-Encoding': 'gzip, br' } });
+    assert.equal(asset.text, body);
+    assert.equal(asset.headers['content-encoding'], 'br');
+    assert.match(asset.headers['cache-control'], /immutable/);
+    assert.equal(asset.headers.vary, 'Accept-Encoding');
+    assert.equal((await app.call(file, { headers: { 'Accept-Encoding': 'br;q=0' } })).headers['content-encoding'], undefined);
+  }
+  assert.doesNotMatch((await app.call('/static/js/app.js')).headers['cache-control'], /immutable/);
   const a = await app.call('/api/health?path=wrong&path=wrong2&k=1&k=2&k[x]=3');
   assert.deepEqual(a.json().query, { path: 'health', k: ['1', '2'], 'k[x]': '3' });
   assert.equal((await app.call('/api?path=health')).json().query.path, 'health');
@@ -108,6 +122,7 @@ test('Actual live handlers retain synthetic historical identity, record and cano
   let kv = fixture(file);
   const originFetch = global.fetch;
   const env = {
+    KV_BACKEND: 'upstash',
     KV_REST_API_URL: 'https://redis-fixture.invalid',
     KV_REST_API_TOKEN: 'synthetic-token',
     OPENAI_MODEL: 'gpt-4.1-nano'

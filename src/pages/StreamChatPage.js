@@ -50,20 +50,48 @@ function UserHoverCard({ message }) {
   );
 }
 
-async function fetchJsonWithFallback(urls) {
-  let lastStatus = 0;
-  for (const url of urls) {
-    try {
-      const noCacheUrl = `${url}${url.includes('?') ? '&' : '?'}_ts=${Date.now()}`;
-      const response = await fetch(noCacheUrl, { cache: 'no-store' });
-      lastStatus = response.status;
-      const raw = await response.text();
-      let data = {};
-      try { data = raw ? JSON.parse(raw) : {}; } catch { data = {}; }
-      if (response.ok) return { ok: true, data, status: response.status };
-    } catch {}
-  }
-  return { ok: false, status: lastStatus || 0 };
+// Keep a single request in flight per feed. Identical replies need no parsing
+// or state updates, even when the feed contains hundreds of messages.
+function useChatFeed(url, interval) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let previous;
+    let pending;
+    const poll = async () => {
+      if (document.hidden || pending) return;
+      const controller = new AbortController();
+      pending = controller;
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      try {
+        const response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error(response.status === 404
+          ? 'Chat API route ontbreekt op de live server.' : 'Kon chatberichten niet laden.');
+        const raw = await response.text();
+        if (pending !== controller) return;
+        if (raw !== previous) {
+          setData(JSON.parse(raw));
+          previous = raw;
+        }
+        setError('');
+      } catch (err) {
+        if (pending === controller) setError(err.message || 'Kon chatberichten niet laden.');
+      } finally {
+        clearTimeout(timeout);
+        if (pending === controller) pending = null;
+      }
+    };
+    poll();
+    const id = setInterval(poll, interval);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', poll);
+      pending?.abort();
+      pending = null;
+    };
+  }, [url, interval]);
+  return { data, error };
 }
 
 export default function StreamChatPage() {
@@ -84,10 +112,6 @@ export default function StreamChatPage() {
     backDashboard: 'Back to stream dashboard', backHome: 'Back to home'
   }), [isNl]);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [messages, setMessages] = useState([]);
-  const [lastError, setLastError] = useState('');
-  const [config, setConfig] = useState(null);
-
   const activePlatforms = useMemo(
     () => Object.entries(filters).filter(([, enabled]) => enabled).map(([key]) => key),
     [filters]
@@ -110,66 +134,18 @@ export default function StreamChatPage() {
     ]
   }), [canonicalPath, isNl, language, t]);
 
-  useEffect(() => {
-    let stop = false;
+  const { data: config } = useChatFeed('/api/stream/chat/config', 2000);
+  const query = new URLSearchParams({ platforms: activePlatforms.join(','), limit: '200' });
+  const { data, error: lastError } = useChatFeed('/api/stream/chat/messages?' + query, 1000);
+  const messages = Array.isArray(data?.messages) ? data.messages : [];
+  const time = useMemo(() => new Intl.DateTimeFormat(isNl ? 'nl-NL' : 'en-US', {
+    hour: 'numeric', minute: '2-digit', second: '2-digit'
+  }), [isNl]);
 
-    const loadConfig = async () => {
-      try {
-        const result = await fetchJsonWithFallback(['/api/stream/chat/config']);
-        if (result.ok && !stop) setConfig(result.data);
-      } catch {
-        // noop
-      }
-    };
-
-    loadConfig();
-    const interval = setInterval(loadConfig, 2000);
-    return () => {
-      stop = true;
-      clearInterval(interval);
-    };
-  }, []);
-
-  useEffect(() => {
-    let stop = false;
-
-    const loadMessages = async () => {
-      try {
-        const params = new URLSearchParams({
-          platforms: activePlatforms.join(','),
-          limit: '200'
-        });
-        const query = params.toString();
-        const result = await fetchJsonWithFallback([
-          `/api/stream/chat/messages?${query}`
-        ]);
-
-        if (!result.ok) {
-          if (result.status === 404) {
-            throw new Error('Chat API route ontbreekt op de live server.');
-          }
-          throw new Error('Kon chatberichten niet laden.');
-        }
-
-        if (!stop) {
-          setMessages(Array.isArray(result.data.messages) ? result.data.messages : []);
-          setLastError('');
-        }
-      } catch (err) {
-        if (!stop) {
-          setLastError(err.message || 'Kon chatberichten niet laden.');
-        }
-      }
-    };
-
-    loadMessages();
-    const interval = setInterval(loadMessages, 1000);
-
-    return () => {
-      stop = true;
-      clearInterval(interval);
-    };
-  }, [activePlatforms]);
+  const formatTime = timestamp => {
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? 'Invalid Date' : time.format(date);
+  };
 
   const toggle = (platform) => {
     setFilters((prev) => ({ ...prev, [platform]: !prev[platform] }));
@@ -231,7 +207,7 @@ export default function StreamChatPage() {
                     <strong>{message.author}</strong>
                     <UserHoverCard message={message} />
                   </div>
-                  <time>{new Date(message.timestamp).toLocaleTimeString(isNl ? 'nl-NL' : 'en-US')}</time>
+                  <time>{formatTime(message.timestamp)}</time>
                 </header>
                 <p>{message.text}</p>
               </article>

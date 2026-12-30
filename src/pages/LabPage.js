@@ -9,10 +9,6 @@ import { createBreadcrumbSchema, createWebPageSchema, createWebsiteSchema, siteS
 import { getAlternateLocalePaths, getLanguageSwitchPath, getLocaleFromPathname, localizePath } from '../utils/locale';
 import './LabPage.css';
 
-const detectBrowserTheme = () => {
-  return 'dark';
-};
-
 const copy = {
   nl: {
     back: 'Terug naar home',
@@ -208,17 +204,12 @@ const projects = {
 const categoryOrder = ['games', 'scoreboards', 'calculators', 'streaming'];
 
 export default function LabPage() {
-  const [theme, setTheme] = useState('dark');
+  const [theme, setTheme] = useState(() => localStorage.getItem('portfolio-theme') === 'light' ? 'light' : 'dark');
   const location = useLocation();
   const navigate = useNavigate();
   const language = getLocaleFromPathname(location.pathname);
   const canonicalPath = localizePath('/lab', language);
   const alternatePaths = getAlternateLocalePaths(canonicalPath);
-
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('portfolio-theme');
-    setTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : detectBrowserTheme());
-  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);

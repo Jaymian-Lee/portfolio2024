@@ -220,3 +220,9 @@ test('streak counts consecutive local days and permits yesterday as the latest p
   expect(streak([{ day: dayKey(yesterday), wordTotal: 10 }, { day: dayKey(older), wordTotal: 10 }])).toBe(2);
   expect(streak([{ day: dayKey(older), wordTotal: 10 }])).toBe(0);
 });
+
+test('a saved streak expires when the Amsterdam day changes without a new result', () => {
+  const scores = [{ day: '2026-03-28', wordTotal: 10 }, { day: '2026-03-29', wordTotal: 10 }];
+  expect(streak(scores, dayKey(new Date('2026-03-30T21:59:59Z')))).toBe(2);
+  expect(streak(scores, dayKey(new Date('2026-03-30T22:00:00Z')))).toBe(0);
+});

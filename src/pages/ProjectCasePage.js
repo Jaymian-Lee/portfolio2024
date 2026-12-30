@@ -99,7 +99,7 @@ export default function ProjectCasePage() {
       />
 
       <main>
-        <section className="case-hero" style={{ '--case-image': `url(${project.backdrop || project.image})` }}>
+        <section className="case-hero" style={{ '--case-image': `url(${project.preview || project.backdrop || project.image})` }}>
           <div className="case-hero-overlay" aria-hidden="true" />
           <div className="case-hero-inner">
             <Link className="case-back" to={localizePath('/', language) + '#projects'}><AnimatedIcon name="arrow-left" size={17} />{t.back}</Link>
@@ -168,7 +168,7 @@ export default function ProjectCasePage() {
             </header>
             {project.gallery.map((shot) => <figure key={shot.image}>
               <a className="case-gallery-image" href={shot.image} target="_blank" rel="noreferrer" aria-label={`${isNl ? 'Bekijk afbeelding op volledig formaat' : 'View full-size image'}: ${shot[language] || shot.en}`}>
-                <img src={shot.image} alt={shot[language] || shot.en} width={shot.width} height={shot.height} loading="lazy" />
+                <img src={shot.preview || shot.image} alt={shot[language] || shot.en} width={shot.width} height={shot.height} loading="lazy" />
               </a>
               <figcaption><span>{shot[language] || shot.en}</span>{shot.source && <a className="case-gallery-source" href={shot.source} target="_blank" rel="noreferrer">{isNl ? 'Bekijk bron' : 'View source'} <AnimatedIcon name="arrow-right" size={14} /></a>}</figcaption>
             </figure>)}
@@ -212,7 +212,7 @@ export default function ProjectCasePage() {
             <div className="case-related-list">
               {otherProjects.map((item) => (
                 <Link key={item.slug} to={localizePath(getProjectCasePath(item.slug), language)} className="case-related-link">
-                  {item.logo ? <img src={item.logo} alt="" /> : <span className="case-related-monogram" aria-hidden="true">{item.monogram || item.name.slice(0, 2)}</span>}
+                  {item.logo ? <img src={item.logo} alt="" loading="lazy" /> : <span className="case-related-monogram" aria-hidden="true">{item.monogram || item.name.slice(0, 2)}</span>}
                   <span><strong>{item.name}</strong><small>{(item[language] || item.en).label}</small></span>
                   <AnimatedIcon name="arrow-right" size={18} />
                 </Link>

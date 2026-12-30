@@ -17,6 +17,11 @@ const art = {
   question: ['.####.', '#YYYY#', '#Y##Y#', '.##YY#', '.#YY#.', '.#Y#..', '..#...', '.#Y#..', '..#...'],
   sweat: ['..#..', '.#B#.', '.#B#.', '#BBb#', '#BWb#', '.###.'],
   tulip: ['..Y..', 'Y.Y.Y', 'YYYYY', 'YYYYY', '.YYY.', '..Y..', 'Y.Y.Y', '.YYY.', '..Y..'],
+  snow: ['....W....','.W..W..W.','..W.W.W..','...WWW...','WWWWWWWWW','...WWW...','..W.W.W..','.W..W..W.','....W....'],
+  sun: ['....Y....','.Y.....Y.','...YYY...','..YYYYY..','Y.YYYYY.Y','..YYYYY..','...YYY...','.Y.....Y.','....Y....'],
+  leaf: ['......YY.','...YYYYY.','..YYYYYY.','.YYYY.YY.','.YYY.YY..','.YY.YY...','..YYY....','.Y.......','Y........'],
+  crown: ['....Y....','Y..YYY..Y','YY.YYY.YY','YYYYYYYYY','.YYYYYYY.','.YRYRYRY.','.YYYYYYY.'],
+  star: ['....W....','...WWW...','...WWW...','WWWWWWWWW','.WWWWWWW.','..WWWWW..','..WW.WW..','.WW...WW.'],
   paw: ['.##.##.', '#LL#LL#', '#LLGLG#', '#GLGGL#', '.#####.'],
   hand: ['.#..#..', '#L##L##', '#LLGLG#', '#GLLLG#', '.GLLG#.', '..##...'],
 };
@@ -47,7 +52,7 @@ function makeCanopy(id) {
   canvas.width = 64;
   canvas.height = 40;
   const c = canvas.getContext('2d');
-  const { box, stamp } = pen(c);
+  const { box } = pen(c);
   // From the crown down to the burner. Shade each fabric gore separately.
   const widths = [
     6, 10, 13, 15, 16, 17, 18, 19, 20, 20, 21, 21, 22, 22, 22, 22, 22, 22, 22, 22, 21, 21, 21, 20, 20, 19, 18,
@@ -81,8 +86,6 @@ function makeCanopy(id) {
   box(17, 9, 2, 3, white);
   box(19, 7, 2, 2, white);
   box(16, 14, 2, 1, white);
-  // A cream tulip embroidered on the orange centre panel.
-  if (id === 'tulip') stamp('tulip', 30, 13);
   box(26, 37, 12, 3, ink);
   box(27, 37, 10, 1, '#b86a3b');
   box(28, 37, 5, 1, gold);
@@ -208,6 +211,10 @@ export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0, outf
   };
   if (!fabric.has(balloon)) fabric.set(balloon, makeCanopy(balloon));
   c.drawImage(fabric.get(balloon), 0, 0);
+  if (balloon === 'tulip') {
+    const motif = outfit.motif || 'tulip';
+    stamp(motif, motif==='tulip'?30:28, 13);
+  }
   canopy(pen(c), balloon, fx);
   const [dark, bright] = scarf(pilot);
   // Wind ripples across the three stripes independently of the basket swing.

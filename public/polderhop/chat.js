@@ -29,7 +29,7 @@ export function pick(key, lines) {
   } catch {}
   return lines[bag.last] || lines[0];
 }
-function hello(name, p, state) {
+function hello(name, p, state, today) {
   const hour = Number(
     new Intl.DateTimeFormat('nl-NL', {
       timeZone: 'Europe/Amsterdam',
@@ -39,7 +39,8 @@ function hello(name, p, state) {
   );
   const time =
     hour < 6 ? 'Nachtvlucht' : hour < 12 ? 'Goedemorgen' : hour < 18 ? 'Goedemiddag' : 'Goedenavond';
-  const opener = pick('hello', [
+  const opener = pick('hello.' + today.key, [
+    today.greeting + ' ' + name + '!',
     'Ahoy, ' + name + '!',
     time + ', ' + name + '!',
     'Ha ' + name + ', spring aan boord!',
@@ -105,9 +106,11 @@ function hello(name, p, state) {
         ? 'Ik tel ' + p.available + ' dingen die je nu kunt kopen. Zal ik iets uitzoeken?'
         : 'Ik heb de mandjes net in de was gezet. Pas op, ze glimmen nogal.',
     ]);
+  if (!p.weekly && !last?.gift && today.effects.length)
+    return opener + ' ' + pick('weather.' + today.name, [today.line, line]);
   return opener + ' ' + line;
 }
-export function visit({ dialog, profile, progress, state, shop, effect, api }) {
+export function visit({ dialog, profile, progress, state, shop, effect, api, today }) {
   dialog(
     'Pim Plens',
     `<div id="visit">
@@ -136,7 +139,7 @@ export function visit({ dialog, profile, progress, state, shop, effect, api }) {
     enter.textContent = item ? 'Bekijk ' + item.name + ' ›' : 'Bekijk de winkel ›';
     react(pose);
   }
-  say(hello(name, progress, state), gift ? 'gift' : 'hello');
+  say(hello(name, progress, state, today), gift ? 'gift' : 'hello');
   modal.scrollTop = 0;
   enter.focus({ preventScroll: true });
   enter.onclick = () => shop(gift, preview);

@@ -3,20 +3,11 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import FloatingUtilityBar from './FloatingUtilityBar';
 import { getLanguageSwitchPath, getLocaleFromPathname } from '../utils/locale';
 
-const detectBrowserTheme = () => {
-  return 'dark';
-};
-
 export default function SiteChrome({ children }) {
-  const [theme, setTheme] = useState('dark');
   const location = useLocation();
   const navigate = useNavigate();
   const language = getLocaleFromPathname(location.pathname);
-
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('portfolio-theme');
-    setTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : detectBrowserTheme());
-  }, []);
+  const [theme, setTheme] = useState(() => localStorage.getItem('portfolio-theme') === 'light' ? 'light' : 'dark');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);

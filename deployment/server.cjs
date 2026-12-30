@@ -183,7 +183,8 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
         const exact = relative && !relative.endsWith('/') ? await getFile(root, relative) : null;
         const entry = exact || await getFile(root, path.join(relative, 'index.html'));
         if (entry && ['GET','HEAD'].includes(req.method)) {
-          if (/^polderhop\/game-[a-f0-9]{16}\.(js|css)$/.test(relative)) {
+          if (/^static\/(?:css|js)\/[\w.-]+\.[a-f0-9]{8}(?:\.chunk)?\.(?:js|css)$/.test(relative) ||
+              /^polderhop\/game-[a-f0-9]{16}\.(js|css)$/.test(relative)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
             res.setHeader('Vary', 'Accept-Encoding');
             const br = (req.headers['accept-encoding'] || '').split(',').some(token =>

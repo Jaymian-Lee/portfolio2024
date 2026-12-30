@@ -56,10 +56,14 @@ export default function Seo({
   keywords = '',
   jsonLd = null,
   author = 'Jaymian-Lee Reinartz',
-  alternatePaths = null,
+  alternatePaths: paths = null,
   defaultLocalePath = null
 }) {
+  // Page controls frequently recreate this pair without changing either URL.
+  const en = paths?.en;
+  const nl = paths?.nl;
   useEffect(() => {
+    const alternatePaths = en && nl ? { en, nl } : null;
     const canonicalUrl = canonicalPath.startsWith('http')
       ? canonicalPath
       : `${SITE_URL}${canonicalPath.startsWith('/') ? canonicalPath : `/${canonicalPath}`}`;
@@ -152,7 +156,7 @@ export default function Seo({
       script.textContent = JSON.stringify(jsonLd);
       removeStaleScripts('script[data-seo-jsonld="true"]', title);
     }
-  }, [alternatePaths, author, canonicalPath, defaultLocalePath, description, image, imageAlt, jsonLd, language, keywords, noIndex, title, type]);
+  }, [en, nl, author, canonicalPath, defaultLocalePath, description, image, imageAlt, jsonLd, language, keywords, noIndex, title, type]);
 
   return null;
 }

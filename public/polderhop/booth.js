@@ -109,7 +109,7 @@ export function shopBoat(ctx) {
     mark(-5, 2, 10, 2, '#1d283c88');
     mark(2, 5, 4, 2, '#193d4688');
   }
-  function draw(t, water) {
+  function draw(t, water, theme) {
     if (!length || water + depth - height > ctx.canvas.height) return;
     const active = button?.isConnected && button.matches(':hover,:focus-visible');
     const y = water + depth + round(sin(t * 1.6) * length * 0.009 + sin(t * 3) * 0.33);
@@ -130,7 +130,7 @@ export function shopBoat(ctx) {
     box(105, 13, 4, 3, ink);
     for (let i = 0; i < 12; i++) {
       const v = round(sin(t * 5 - i * 0.45) * i * 0.12);
-      box(108 + i, 16 + v, 1, 8 - floor(i * 0.62), i < 3 ? '#ffbf43' : '#f68136');
+      box(108 + i, 16 + v, 1, 8 - floor(i * 0.62), i < 3 ? cream : theme.accent);
     }
     for (let i = 0; i < 28; i++) {
       const v = round(14 + i * 0.28 + sin((i / 27) * Math.PI) * 9);
@@ -166,7 +166,7 @@ export function shopBoat(ctx) {
             21 + j,
             b - a,
             1,
-            k % 2 ? (j < 11 ? '#ffdda0' : '#e79b65') : j < 11 ? '#e65339' : '#b63737',
+            k % 2 ? (j < 11 ? '#ffdda0' : '#e79b65') : j < 11 ? theme.shade : '#552d43',
           );
         }
     }
@@ -174,8 +174,16 @@ export function shopBoat(ctx) {
       const u = 11 + i * 9.5;
       box(u, 35, 10, 3, ink);
       box(u + 1, 38, 8, 2, ink);
-      box(u + 1, 34, 9, 3, i % 2 ? '#ffc383' : '#ae3037');
+      box(u + 1, 34, 9, 3, i % 2 ? '#ffc383' : theme.shade);
       box(u + 2, 37, 7, 1, i % 2 ? '#e79659' : '#942d36');
+      if (theme.season === 'winter') {
+        box(u+1,33,9,2,'#d7f6ff');
+        box(u+2,35,2,2+i%3,'#b3def4');
+      }
+      if (theme.night) {
+        box(u+5,38,1,3,ink);
+        box(u+4,40,3,3,sin(t*3+i)>0 ? cream : sun);
+      }
     }
     // Pim keeps the umbrella open, even under the awning.
     const tip = 39 + round(sin(t * 2) * (active ? 2 : 1));

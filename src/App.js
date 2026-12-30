@@ -252,7 +252,7 @@ const projects = projectData
     const caseStudy = getProjectCase(project.slug);
     return {
       ...project,
-      image: caseStudy?.backdrop || caseStudy?.image || project.image,
+      image: caseStudy?.preview || caseStudy?.backdrop || caseStudy?.image || project.image,
       logo: caseStudy ? caseStudy.logo : project.logo,
       monogram: caseStudy?.monogram || project.monogram,
       summary: caseStudy?.en.intro || project.summary,
@@ -293,18 +293,13 @@ const education = [
 ];
 
 function App() {
-  const [theme, setTheme] = useState('dark');
+  const [theme, setTheme] = useState(() => localStorage.getItem('portfolio-theme') === 'light' ? 'light' : 'dark');
   const [activeView, setActiveView] = useState('work');
   const location = useLocation();
   const navigate = useNavigate();
   const language = getLocaleFromPathname(location.pathname);
   const canonicalPath = localizePath('/', language);
   const alternatePaths = getAlternateLocalePaths(canonicalPath);
-
-  useEffect(() => {
-    const storedTheme = localStorage.getItem('portfolio-theme');
-    setTheme(storedTheme === 'light' || storedTheme === 'dark' ? storedTheme : 'dark');
-  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -387,7 +382,7 @@ function App() {
           </div>
 
           <div className="portrait-orbit">
-            <img src="/jay-portrait.png" alt={isNl ? 'Portret van Jaymian-Lee Reinartz, full-stack developer' : 'Portrait of Jaymian-Lee Reinartz, full-stack developer'} width="1066" height="1600" fetchPriority="high" />
+            <img src="/jay-portrait.webp" alt={isNl ? 'Portret van Jaymian-Lee Reinartz, full-stack developer' : 'Portrait of Jaymian-Lee Reinartz, full-stack developer'} width="1066" height="1600" fetchPriority="high" />
           </div>
 
           <div className="identity-copy">
@@ -457,20 +452,22 @@ function App() {
                 className={`project-entry tone-${project.tone}`}
                 key={project.name}
                 data-project={project.slug}
-                style={{ '--entry-index': index, '--project-shot': project.image ? `url(${project.image})` : 'none' }}
+                style={{ '--entry-index': index }}
               >
                 {project.slug ? (
                   <Link className="project-visual" to={localizePath(getProjectCasePath(project.slug), language)} aria-label={`${isNl ? 'Bekijk' : 'View'} ${project.name}`}>
+                    {project.image && <img className="project-shot" src={project.image} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />}
                     <span className="project-logo" aria-hidden="true">
-                      {project.logo ? <img src={project.logo} alt="" /> : <span className="project-monogram">{project.monogram}</span>}
+                      {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
                     </span>
                     <span className="visual-arrow"><AnimatedIcon name="arrow-right" size={19} /></span>
                     <span className="visual-no">{project.number}</span>
                   </Link>
                 ) : (
                   <div className="project-visual" aria-hidden="true">
+                    {project.image && <img className="project-shot" src={project.image} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />}
                     <span className="project-logo">
-                      {project.logo ? <img src={project.logo} alt="" /> : <span className="project-monogram">{project.monogram}</span>}
+                      {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
                     </span>
                     <span className="visual-no">{project.number}</span>
                   </div>

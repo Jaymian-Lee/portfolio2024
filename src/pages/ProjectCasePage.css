@@ -96,3 +96,5 @@
   .case-character-lineup img { transition: none; }
   .case-character-lineup img:hover { transform: none; }
 }
+
+.project-case-page--polderhop .case-logo { image-rendering: pixelated; }

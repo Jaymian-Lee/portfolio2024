@@ -310,6 +310,27 @@ const detectBrowserTheme = () => {
   return 'dark';
 };
 
+const formatGameDuration = (durationMs, language) => {
+  if (!Number.isInteger(durationMs) || durationMs < 0) return copy[language].durationNA;
+  const totalSeconds = Math.floor(durationMs / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+};
+
+function GameTimer({ game, language }) {
+  const { startedAt, status, durationMs } = game;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (status !== 'playing' || !Number.isInteger(startedAt)) return undefined;
+    setNow(Date.now());
+    const timerId = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timerId);
+  }, [status, startedAt]);
+  const elapsed = status === 'playing' && Number.isInteger(startedAt) ? Math.max(0, now - startedAt) : 0;
+  return <p className="daily-timer">{copy[language].durationLabel}: {formatGameDuration(Number.isInteger(durationMs) ? durationMs : elapsed, language)}</p>;
+}
+
 function DailyWordPage() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -350,7 +371,6 @@ function DailyWordPage() {
   const [myScoresQuery, setMyScoresQuery] = useState('');
   const [playerOptions, setPlayerOptions] = useState([]);
   const [showPlayerDropdown, setShowPlayerDropdown] = useState(false);
-  const [clockNow, setClockNow] = useState(() => Date.now());
   const [nameChoice, setNameChoice] = useState('');
   const [gameLanguage, setGameLanguage] = useState(language);
   const [debouncedMyScoresQuery, setDebouncedMyScoresQuery] = useState('');
@@ -472,17 +492,6 @@ function DailyWordPage() {
     if (gameLanguage !== language) return;
     localStorage.setItem(buildStorageKey(language, dateKey), JSON.stringify(game));
   }, [game, gameLanguage, language, dateKey]);
-
-  useEffect(() => {
-    if (game.status !== 'playing' || !Number.isInteger(game.startedAt)) return undefined;
-    const timerId = window.setInterval(() => setClockNow(Date.now()), 1000);
-    return () => window.clearInterval(timerId);
-  }, [game.status, game.startedAt]);
-
-  useEffect(() => {
-    setClockNow(Date.now());
-  }, [language, dateKey, game.status]);
-
 
   useEffect(() => {
     if ((game.status === 'won' || game.status === 'lost') && !scoreSubmitted) {
@@ -676,21 +685,7 @@ function DailyWordPage() {
     return null;
   }, [playerOptions, scoreName]);
 
-  const formatDuration = (durationMs) => {
-    if (!Number.isInteger(durationMs) || durationMs < 0) return copy[language].durationNA;
-    const totalSeconds = Math.floor(durationMs / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    return `${minutes}:${String(seconds).padStart(2, '0')}`;
-  };
-
-  const liveDurationMs = useMemo(() => {
-    if (Number.isInteger(game.durationMs)) return game.durationMs;
-    if (game.status === 'playing' && Number.isInteger(game.startedAt)) {
-      return Math.max(0, clockNow - game.startedAt);
-    }
-    return 0;
-  }, [clockNow, game.durationMs, game.startedAt, game.status]);
+  const formatDuration = value => formatGameDuration(value, language);
 
   const usedKeys = useMemo(() => {
     const score = {};
@@ -876,15 +871,12 @@ function DailyWordPage() {
     setLeaderboardError('');
   };
 
+  const recordDate = useMemo(() => new Intl.DateTimeFormat(language === 'nl' ? 'nl-NL' : 'en-GB', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  }), [language]);
   const formatDateTime = (record) => {
-    const base = record?.submittedAt ? new Date(record.submittedAt) : new Date(`${record.dateKey}T00:00:00`);
-    return base.toLocaleString(language === 'nl' ? 'nl-NL' : 'en-GB', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    const base = record?.submittedAt ? new Date(record.submittedAt) : new Date(record.dateKey + 'T00:00:00');
+    return Number.isNaN(base.getTime()) ? 'Invalid Date' : recordDate.format(base);
   };
 
   const openPlayerReplay = (name, record, scrollToSpotlight = false) => {
@@ -983,7 +975,7 @@ function DailyWordPage() {
           <p className="daily-help strong-rule">{copy[language].oneRoundRule}</p>
           <div className="daily-meta-row">
             <p className="daily-meta">{dateKey} · {copy[language].next}</p>
-            <p className="daily-timer">{copy[language].durationLabel}: {formatDuration(liveDurationMs)}</p>
+            <GameTimer game={game} language={language} />
           </div>
         </section>
 

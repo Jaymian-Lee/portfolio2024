@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { advance, route, dayKey, nickname, report, questions, norm } = require('../backend/polderhop/game');
+const { advance, route, dayKey, nickname, report, questions, norm, suggest } = require('../backend/polderhop/game');
 const day = '2026-12-29';
 const run = (g, body, now = 0, mode = 'daily') => advance(g, body, day, 'test-seed', mode, 'test', now);
 test('Amsterdam midnight, daily variation and practice isolation for a full year', () => {
@@ -273,4 +273,16 @@ test('Previously saved games keep the classic points and examples', () => {
     [30, 25, 20, 15, 10, 5],
   );
   assert.equal(report(g, { ['0-' + g.history[0].choice]: 1 }, 1).breakdown[0].rows[0].points, 30);
+});
+
+test('fuzzy search preserves swap, tie, edit limit and first-word behavior', () => {
+  const search = new Map(['golden', 'garden', 'abcdefghi', 'abcdefghij', 'car', 'cat'].map(name => [name, { name }]));
+  const q = { search, completions: new Map(), firstWords: new Map([['dutch', 'Dutch example']]) };
+  assert.equal(suggest(q, 'godlen'), 'golden');
+  assert.equal(suggest(q, 'glden'), 'golden');
+  assert.equal(suggest(q, 'cap'), 'car');
+  assert.equal(suggest(q, 'abdcefghx'), 'abcdefghi');
+  assert.equal(suggest(q, 'abxyzfghij'), 'abcdefghij');
+  assert.equal(suggest(q, 'abxyzwghij'), undefined);
+  assert.equal(suggest(q, 'duthc'), 'Dutch example');
 });

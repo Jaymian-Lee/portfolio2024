@@ -131,25 +131,45 @@ function route(day, seed, practice = '') {
   });
   return shuffle(selected);
 }
-// Bounded edit distance, including a swap of two neighbouring letters.
-function distance(a, b, limit) {
-  if (Math.abs(a.length - b.length) > limit) return limit + 1;
-  let previous = Array.from({ length: b.length + 1 }, (_, i) => i),
-    before;
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    let best = i;
-    for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + Number(a[i - 1] !== b[j - 1]));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
-        row[j] = Math.min(row[j], before[j - 2] + 1);
-      best = Math.min(best, row[j]);
+// The same query is compared with many candidates. Reuse three rows (the
+// third is needed for adjacent swaps) and only compute the reachable band.
+function distanceTo(key) {
+  const size = key.length + 1;
+  let before = new Uint16Array(size), previous = new Uint16Array(size), row = new Uint16Array(size);
+  let letters = 0;
+  for (let j = 0; j < key.length; j++) letters |= 1 << (key.charCodeAt(j) & 31);
+
+  return (candidate, limit) => {
+    const miss = limit + 1;
+    if (Math.abs(candidate.length - key.length) > limit) return miss;
+    // Each character absent from the query needs at least one edit. Bit
+    // collisions only allow extra candidates through to the exact check.
+    let absent = 0;
+    for (let i = 0; i < candidate.length; i++) {
+      if (!(letters & (1 << (candidate.charCodeAt(i) & 31))) && ++absent > limit) return miss;
     }
-    if (best > limit) return limit + 1;
-    before = previous;
-    previous = row;
-  }
-  return previous[b.length];
+    for (let j = 0; j <= Math.min(key.length, limit + 1); j++) previous[j] = j;
+    for (let i = 1; i <= candidate.length; i++) {
+      const start = Math.max(1, i - limit);
+      const end = Math.min(key.length, i + limit);
+      row[start - 1] = start === 1 ? i : miss;
+      if (end < key.length) row[end + 1] = miss;
+      let best = miss;
+      for (let j = start; j <= end; j++) {
+        let d = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + Number(candidate[i - 1] !== key[j - 1]));
+        if (i > 1 && j > 1 && candidate[i - 1] === key[j - 2] && candidate[i - 2] === key[j - 1])
+          d = Math.min(d, before[j - 2] + 1);
+        row[j] = d;
+        best = Math.min(best, d);
+      }
+      if (best > limit) return miss;
+      const spare = before;
+      before = previous;
+      previous = row;
+      row = spare;
+    }
+    return previous[key.length];
+  };
 }
 function suggest(q, key) {
   if (key.length < 2) return;
@@ -157,12 +177,13 @@ function suggest(q, key) {
   if (q.search.has(key)) return q.search.get(key).name;
   const prefix = q.completions.get(key.slice(0, 2))?.find(([k]) => k.startsWith(key))?.[1].name;
   if (prefix || key.length === 2) return prefix;
+  const distance = distanceTo(key);
   let near;
   const limit = key.length >= 10 ? 3 : key.length >= 6 ? 2 : key.length >= 3 ? 1 : 0;
   let min = limit + 1;
   for (const [k, v] of q.search) {
     if (!limit || k.length < 3 || Math.abs(key.length - k.length) >= min) continue;
-    const d = distance(key, k, min - 1);
+    const d = distance(k, min - 1);
     if (d < min) {
       near = v.name;
       min = d;
@@ -170,7 +191,7 @@ function suggest(q, key) {
     }
   }
   if (min > 1 && key.length >= 5) {
-    for (const [first, name] of q.firstWords) if (distance(first, key, 1) <= 1) return name;
+    for (const [first, name] of q.firstWords) if (distance(first, 1) <= 1) return name;
   }
   return near;
 }

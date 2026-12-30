@@ -31,11 +31,12 @@ function Pilot({ interaction }) {
     const node = canvas.current;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let stopped = false;
+    let visible = true;
     let timer;
     let paint;
     const draw = () => {
       clearTimeout(timer);
-      if (stopped || !paint || document.hidden) return;
+      if (stopped || !visible || !paint || document.hidden) return;
       const now = performance.now();
       const elapsed = now - reaction.current;
       const t = now / 1000;
@@ -60,10 +61,16 @@ function Pilot({ interaction }) {
       .catch(() => {
         /* Keep the static balloon when the module cannot load. */
       });
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      draw();
+    });
+    observer?.observe(node);
     document.addEventListener('visibilitychange', draw);
     reduced.addEventListener('change', draw);
     return () => {
       stopped = true;
+      observer?.disconnect();
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', draw);
       reduced.removeEventListener('change', draw);

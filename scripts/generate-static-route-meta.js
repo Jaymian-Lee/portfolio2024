@@ -194,6 +194,9 @@ function createRouteHtml(source, route) {
     html = html.replace('</head>', `    <meta property="og:image:type" content="image/png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n  </head>`);
   }
   html = html.replace('</head>', `    ${alternateLinks}\n    <script type="application/ld+json">${schema}</script>\n  </head>`);
+  if (route.path === '/' || route.path === '/nl') {
+    html = html.replace('<head>', '<head><link rel="preload" as="image" href="/jay-portrait.webp" fetchpriority="high">');
+  }
   return html;
 }
 

@@ -1,18 +1,10 @@
-const nspell = require('nspell');
+const { loadDictionary } = require('./dictionary');
 const { WORD_LENGTH, evaluateGuess, getDailyWord, isDateKey, normalizeLanguage, normalizeWord } = require('./game');
-
-const spellcheckers = { en: null, nl: null };
-
-async function loadDictionary(language) {
-  const dictionaryName = language === 'nl' ? 'dictionary-nl' : 'dictionary-en';
-  const dictionaryModule = await import(dictionaryName);
-  return nspell(dictionaryModule?.default || dictionaryModule);
-}
 
 async function isValidWord(language, word) {
   if (word.length !== WORD_LENGTH || !/^[a-z]+$/.test(word)) return false;
-  if (!spellcheckers[language]) spellcheckers[language] = await loadDictionary(language);
-  return spellcheckers[language].correct(word);
+  const dictionary = await loadDictionary(language);
+  return dictionary.correct(word);
 }
 
 module.exports = async (req, res) => {

@@ -1,4 +1,4 @@
-const { STREAM_CHANNEL, STREAM_MESSAGES_KEY, json, kvCommand } = require('../_shared');
+const { STREAM_CHANNEL, STREAM_MESSAGES_KEY, json, kvPipeline } = require('../_shared');
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
@@ -7,13 +7,11 @@ module.exports = async function handler(req, res) {
   let twitchConnected = false;
 
   try {
-    const marker = await kvCommand(['get', 'stream:youtube:connected']);
+    const [marker, rows] = await kvPipeline([
+      ['GET', 'stream:youtube:connected'],
+      ['LRANGE', STREAM_MESSAGES_KEY, '0', '80']
+    ]);
     youtubeConnected = String(marker || '') === '1';
-  } catch { return json(res, 503, { error: 'Chatopslag niet beschikbaar.' }); }
-
-  // 1) Probeer recente Twitch chatactiviteit uit KV
-  try {
-    const rows = await kvCommand(['lrange', STREAM_MESSAGES_KEY, '0', '80']);
     const now = Date.now();
     twitchConnected = (Array.isArray(rows) ? rows : []).some((row) => {
       try {

@@ -1,7 +1,8 @@
 import { DEFAULT_SETTINGS, MODES, PASSAGES, THEMES, WORDS } from './content';
 
 export const STORAGE_KEY = 'type-lee-v1';
-export const dayKey = (date = new Date()) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' });
+export const dayKey = (date = new Date()) => dayFormat.format(date);
 export function seededRandom(seed) {
   let value = [...String(seed)].reduce((hash, char) => Math.imul(31, hash) + char.charCodeAt(0) | 0, 0);
   return () => { value |= 0; value = value + 0x6D2B79F5 | 0; let t = Math.imul(value ^ (value >>> 15), 1 | value); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -181,9 +182,9 @@ export function resultFor(run, settings) {
 }
 
 export const recordKey = r => [r.mode, r.language, r.dictionary, r.mode === 'time' ? r.time : r.mode === 'words' ? r.wordCount : r.mode === 'quote' ? r.quoteLength : r.mode === 'custom' ? r.customSeed : r.mode === 'daily' ? r.day : '', r.difficulty, r.punctuation, r.numbers, r.modifier, r.blind, r.lazy, r.confidence, r.stopOnError, r.freedom, r.strictSpace, r.quickEnd, r.minWpm, r.minAccuracy, r.practice].join(':');
-export function streak(results) {
+export function streak(results, today = dayKey()) {
   const days = new Set(results.filter(r => !r.failed && r.wordTotal >= 1).map(r => r.day));
-  let cursor = new Date(`${dayKey()}T12:00:00Z`), count = 0;
+  let cursor = new Date(`${today}T12:00:00Z`), count = 0;
   if (!days.has(dayKey(cursor))) cursor.setUTCDate(cursor.getUTCDate() - 1);
   while (days.has(dayKey(cursor))) { count++; cursor.setUTCDate(cursor.getUTCDate() - 1); }
   return count;

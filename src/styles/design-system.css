@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Bungee&family=Poppins:wght@400;500;600;700&display=swap');
-
 /*
  * Shared visual language
  * Keep brand colours, type and corner treatment here. Existing page styles can
@@ -49,6 +47,9 @@
   --button-text: #151515;
   --shadow-soft: 0 14px 32px rgba(0, 0, 0, 0.26);
 }
+
+body { background: var(--paper); color: var(--ink); }
+a { color: inherit; }
 
 body,
 button,

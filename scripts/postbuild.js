@@ -1,5 +1,16 @@
 const { spawnSync } = require('node:child_process');
 
+// The production Node server can serve these without compressing on each request.
+const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
+const { brotliCompressSync } = require('node:zlib');
+for (const dir of ['build/static/js', 'build/static/css']) {
+  for (const name of readdirSync(dir)) {
+    if (!/\.(?:js|css)$/.test(name)) continue;
+    const file = dir + '/' + name;
+    writeFileSync(file + '.br', brotliCompressSync(readFileSync(file)));
+  }
+}
+
 const game = spawnSync(process.execPath, ['scripts/build-polderhop.cjs'], { stdio: 'inherit' });
 if (game.status !== 0) process.exit(game.status ?? 1);
 
