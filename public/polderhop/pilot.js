@@ -1,3 +1,4 @@
+import { weave, canopy, scarf, costume, gondola } from './outfits.js';
 // Koos and his balloon share a 64 by 80 pixel grid. Parts move in whole
 // pixels so the face stays readable even when the sprite is only 100px tall.
 const ink = '#241c32',
@@ -40,8 +41,8 @@ function pen(c) {
   return { box, stamp, rope };
 }
 
-let fabric;
-function makeCanopy() {
+const fabric = new Map();
+function makeCanopy(id) {
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 40;
@@ -57,7 +58,10 @@ function makeCanopy() {
   for (let i = 0; i < widths.length; i++) {
     const r = widths[i],
       y = i + 1;
-    box(32 - r, y, r * 2, 1, ink);
+    if (id === 'glass') {
+      box(32 - r, y, 1, 1, '#30567c');
+      box(31 + r, y, 1, 1, '#30567c');
+    } else box(32 - r, y, r * 2, 1, ink);
     if (!i || i === widths.length - 1) continue;
     const edge = Math.min(r - 1, widths[i - 1], widths[i + 1]);
     for (let x = -edge; x < edge; x++) {
@@ -69,7 +73,8 @@ function makeCanopy() {
       if ((d > 0.26 && d <= 0.32) || (d > 0.76 && d < 0.82)) shade++;
       if (i < 5 && u < 0.6) shade--;
       if (i > 22 && i < 26 && (x + y) % 3 === 0) shade++;
-      box(32 + x, y, 1, 1, (seam ? orange : ivory)[Math.max(0, Math.min(4, shade))]);
+      shade = Math.max(0, Math.min(4, shade));
+      box(32 + x, y, 1, 1, weave(id, x, y, u, shade, (seam ? orange : ivory)[shade]));
     }
   }
   box(28, 2, 7, 1, '#ffe692');
@@ -77,7 +82,7 @@ function makeCanopy() {
   box(19, 7, 2, 2, white);
   box(16, 14, 2, 1, white);
   // A cream tulip embroidered on the orange centre panel.
-  stamp('tulip', 30, 13);
+  if (id === 'tulip') stamp('tulip', 30, 13);
   box(26, 37, 12, 3, ink);
   box(27, 37, 10, 1, '#b86a3b');
   box(28, 37, 5, 1, gold);
@@ -178,7 +183,7 @@ function frog(c, { blink, look, down, expression }) {
 }
 
 // Pure renderer, also used to export the small static site icons.
-export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0) {
+export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0, outfit = {}, level = 0) {
   c.clearRect(0, 0, 64, 80);
   const { box, stamp, rope } = pen(c);
   const lift = action === 'win' || action === 'rare';
@@ -194,7 +199,17 @@ export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0) {
   box(31, 43 - burn, 2, burn + 1, gold);
   box(31, 42, 2, 2, white);
   box(29, 44, 6, 2, ink);
-  c.drawImage((fabric ??= makeCanopy()), 0, 0);
+  const { balloon = 'tulip', pilot, basket: seat } = outfit;
+  const fx = {
+    t: time,
+    level: lift ? level : 0,
+    boost: gust > 0.01 ? gust : 0,
+    sad: action === 'timeout' || action === 'miss',
+  };
+  if (!fabric.has(balloon)) fabric.set(balloon, makeCanopy(balloon));
+  c.drawImage(fabric.get(balloon), 0, 0);
+  canopy(pen(c), balloon, fx);
+  const [dark, bright] = scarf(pilot);
   // Wind ripples across the three stripes independently of the basket swing.
   const flagX = round(48 + ((x + 10 - 48) * 10) / 43) + 1;
   for (let i = 0; i < 13; i++) {
@@ -212,16 +227,16 @@ export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0) {
   for (let i = 0; i < 20; i++) {
     const y = round(headY + 9 + sin(time * 5 - i * 0.45) * i * 0.12 + gust * i * 0.34);
     box(-6 - i, y, 1, i > 17 ? 4 : 6, ink);
-    box(-6 - i, y + 1, 1, i > 17 ? 2 : 4, '#bf313b');
-    box(-6 - i, y + 1, 1, 2, '#ff6441');
+    box(-6 - i, y + 1, 1, i > 17 ? 2 : 4, dark);
+    box(-6 - i, y + 1, 1, 2, bright);
     if (i === 15) box(-6 - i, y + 1, 1, 4, cream);
   }
   box(-9, -7, 18, 10, ink);
   box(-8, -6, 16, 8, leaf);
   box(-5, -6, 10, 8, cream);
   box(-10, headY + 7, 20, 5, ink);
-  box(-9, headY + 8, 18, 3, red);
-  box(-8, headY + 9, 13, 1, '#ff9151');
+  box(-9, headY + 8, 18, 3, dark);
+  box(-8, headY + 9, 13, 1, bright);
   box(-10, headY + 8, 4, 4, '#bb313c');
   let expression = 'smile';
   if (action === 'miss' || action === 'hurry') expression = 'surprise';
@@ -231,8 +246,10 @@ export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0) {
   c.save();
   c.translate(headX, headY);
   frog(c, { blink: time % 4.2 > 4.04, look, down: action === 'type' ? 2 : lift ? -1 : 0, expression });
+  costume(pen(c), pilot, fx);
   c.restore();
-  basket(c);
+  if (!seat || seat === 'reed') basket(c);
+  else gondola(pen(c), seat, fx);
   for (const side of [-1, 1]) {
     if ((wave && side === 1) || lift) {
       const swing = sin(age * PI * 6),
@@ -264,7 +281,7 @@ export function paintPilot(c, time = 0, action = 'idle', age = 0, look = 0) {
   c.restore();
 }
 
-export function pilotAnimator(button) {
+export function pilotAnimator(button, outfit = () => ({})) {
   const c = button.querySelector('canvas').getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let home = true,
@@ -274,7 +291,8 @@ export function pilotAnimator(button) {
     last = 0,
     frame,
     reset;
-  let visible = true;
+  let visible = true,
+    level = 0;
   function draw(now) {
     const t = reduced.matches ? 0 : now / 1000;
     const elapsed = Math.max(0, now - since);
@@ -287,7 +305,7 @@ export function pilotAnimator(button) {
       phase = (greeting - 6500) / 1500;
     }
     const glance = pose === 'idle' ? round(sin(t * 1.4) * 0.85) : 0;
-    paintPilot(c, t, pose, reduced.matches ? 0.5 : phase, glance);
+    paintPilot(c, t, pose, reduced.matches ? 0.5 : phase, glance, outfit(), level);
   }
   function tick(now) {
     if (now - last > 65) {
@@ -305,7 +323,8 @@ export function pilotAnimator(button) {
     if (!reduced.matches) frame = requestAnimationFrame(tick);
     else if (now < since + duration) reset = setTimeout(motion, since + duration - now + 10);
   }
-  function react(pose, ms = 0) {
+  function react(pose, ms = 0, tier = 0) {
+    level = tier;
     if (pose === 'home' || pose === 'ask') home = pose === 'home';
     action = pose;
     since = performance.now();

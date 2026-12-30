@@ -66,21 +66,57 @@ async function kvPipeline(commands){
 async function closeKv(){const prior=pending;pending=undefined;if(prior)try{const c=await prior;if(c.isOpen)c.destroy();}catch{}}
 module.exports={isKvConfigured,kvCommand,kvPipeline,closeKv};
 // The all-scores set is also the leaderboard. A name is never part of its key.
-const gameCommit = `
-if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end
-if ARGV[3] ~= '' and redis.call('ZADD',KEYS[2],'NX',ARGV[4],ARGV[3]) == 1 then
- redis.call('HINCRBY',KEYS[3],'score:'..ARGV[4],1)
- for i=5,#ARGV do redis.call('HINCRBY',KEYS[3],ARGV[i],1) end
+// KEYS 1..3 = flight, day rank, answer counts, 4..6 = wallet, guest wallet, week rank.
+// ARGV 1..7 come from purseArgs. The day leader is rechecked under the same lock.
+// Compare both balances before a guest transfer. A landing, its day score,
+// its weekly total and its coins must either all be committed or all retry.
+const purseCheck = `
+if KEYS[4] ~= '' then
+ if (redis.call('GET',KEYS[4]) or '') ~= ARGV[1] then return 0 end
+ if KEYS[5] ~= '' and (redis.call('GET',KEYS[5]) or '') ~= ARGV[2] then return 0 end
+ if ARGV[7] ~= '' and (redis.call('ZCOUNT',KEYS[2],'('..ARGV[11],'+inf') == 0) ~= (ARGV[7]=='1') then return 0 end
+end
+`;
+const purseWrite = `
+if KEYS[4] ~= '' then
+ redis.call('SET',KEYS[4],ARGV[3])
+ if string.sub(ARGV[4],1,1)=='g' then redis.call('EXPIRE',KEYS[4],31536000) end
+ if KEYS[5] ~= '' then
+  redis.call('DEL',KEYS[5])
+  redis.call('ZREM',KEYS[6],ARGV[5])
+ end
+ if ARGV[6] ~= '' then
+  redis.call('ZADD',KEYS[6],ARGV[6],ARGV[4])
+  redis.call('EXPIRE',KEYS[6],32227200)
+ end
+end
+return 1`;
+const gameCommit = purseCheck + `
+if (redis.call('GET',KEYS[1]) or '') ~= ARGV[8] then return 0 end
+if ARGV[10] ~= '' and redis.call('ZADD',KEYS[2],'NX',ARGV[11],ARGV[10]) == 1 then
+ redis.call('HINCRBY',KEYS[3],'score:'..ARGV[11],1)
+ for i=12,#ARGV do redis.call('HINCRBY',KEYS[3],ARGV[i],1) end
  redis.call('EXPIRE',KEYS[2],691200)
  redis.call('EXPIRE',KEYS[3],691200)
 end
-redis.call('SET',KEYS[1],ARGV[2],'EX',691200)
-return 1`;
-async function polderhopCommit(key, previous, next, finish) {
+redis.call('SET',KEYS[1],ARGV[9],'EX',691200)
+` + purseWrite;
+function purseArgs(p) {
+ if(!p)return Array(10).fill('');
+ if(!/^[ag][a-f0-9]{64}$/.test(p.id)|| (p.guest&&!/^g[a-f0-9]{64}$/.test(p.guest))||!/^\d{4}-\d{2}-\d{2}$/.test(p.week))throw Error('KV_INVALID_COMMAND');
+ return ['polderhop:purse:'+p.id,p.guest?'polderhop:purse:'+p.guest:'','polderhop:week:'+p.week,
+ p.before||'',p.other||'',p.next,p.id,p.guest||'',String(p.score??''),p.first==null?'':p.first?'1':'0'];
+}
+module.exports.polderhopSave=async (p)=>{
+ const args=['EVAL',purseCheck+purseWrite,'6','','','',...purseArgs(p)];
+ if(backend()==='upstash')return (await rest([args],true))[0];
+ return (await client()).sendCommand(args);
+};
+async function polderhopCommit(key, previous, next, finish, purse) {
  const prefix=key.split(':').slice(0,3).join(':')+':';
  if(!/^polderhop:flight:\d{4}-\d{2}-\d{2}:(daily|practice):[a-f0-9]{64}$/.test(key))throw Error('KV_INVALID_COMMAND');
  const fields=finish?finish.choices.map((id,i)=>i+'-'+id):[];
- const args=['EVAL',gameCommit,'3',key,prefix+'all',prefix+'counts',previous||'',next,finish?.player||'',String(finish?.score??''),...fields];
+ const args=['EVAL',gameCommit,'6',key,prefix+'all',prefix+'counts',...purseArgs(purse),previous||'',next,finish?.player||'',String(finish?.score??purse?.landingScore??''),...fields];
  if(backend()==='upstash')return (await rest([args],true))[0];
  return (await client()).sendCommand(args);
 }
@@ -90,7 +126,7 @@ module.exports.polderhopCommit=polderhopCommit;
 const profileCommit = `
 if (redis.call('GET',KEYS[1]) or '') ~= ARGV[1] then return 0 end
 if ARGV[2] == '' then
- redis.call('DEL',KEYS[1],KEYS[2])
+ redis.call('DEL',KEYS[1],KEYS[2],KEYS[3])
 else
  if ARGV[1] == '' and redis.call('EXISTS',KEYS[2]) == 1 then return 0 end
  redis.call('SET',KEYS[1],ARGV[2])
@@ -99,7 +135,7 @@ end
 return 1`;
 module.exports.polderhopProfile = async (id,name,previous,next)=>{
  if(![id,name].every(v=>/^[a-f0-9]{64}$/.test(v)))throw Error('KV_INVALID_COMMAND');
- const args=['EVAL',profileCommit,'2','polderhop:profile:'+id,'polderhop:name:'+name,previous||'',next||''];
+ const args=['EVAL',profileCommit,'3','polderhop:profile:'+id,'polderhop:name:'+name,'polderhop:purse:a'+id,previous||'',next||''];
  if(backend()==='upstash')return (await rest([args],true))[0];
  return (await client()).sendCommand(args);
 };

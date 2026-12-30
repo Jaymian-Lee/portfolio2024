@@ -42,8 +42,14 @@ function command([op, key, ...args]) {
 const kv = require('../backend/kv');
 kv.kvCommand = command;
 kv.kvPipeline = (commands) => commands.map(command);
-kv.polderhopCommit = (key, old, next, finish) => {
+kv.polderhopSave = (p) => {
+ store.set('polderhop:purse:'+p.id,p.next);
+ if(p.guest)store.delete('polderhop:purse:'+p.guest);
+ return 1;
+};
+kv.polderhopCommit = (key, old, next, finish,purse) => {
   if ((store.get(key) || null) !== old) return 0;
+  if(purse)kv.polderhopSave(purse);
   store.set(key, next);
   if (finish) {
     assert.ok(!scores.has(finish.player));
@@ -117,6 +123,7 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   }
   const practice = await fly('practice');
   assert.equal(practice.posted, undefined);
+  assert.equal(practice.progress.coins,7);
   assert.equal(scores.size, 0);
   const daily = await fly('daily');
   assert.equal(daily.posted.name, profile.name);
@@ -124,6 +131,11 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(daily.report.total, 1);
   assert.equal(daily.posted.place, 1);
   assert.equal(daily.score, 700);
+  assert.equal(daily.reward.bonus,10);
+  assert.equal(daily.progress.coins,34);
+  assert.equal((await a.send('status')).progress.coins,34);
+  const bought=await a.send('wear',{item:'melon',buy:true,cost:0});
+  assert.equal(bought.progress.coins,22);
   assert.deepEqual((await b.send('board')).rows, [{ name: profile.name, score: 700, place: 1, me: false }]);
   await a.send('publish', { name: 'Spoof' }, 400);
   const account = hash('test-public-key');
@@ -137,6 +149,8 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   b.connect(account);
   const again = await b.send('start');
   assert.equal(again.phase, 'finish');
+  assert.equal(again.progress.coins,22);
+  assert.equal(again.progress.equipped.balloon,'melon');
   assert.deepEqual(again.posted, claimed.posted);
   assert.deepEqual((await b.send('board')).rows, [{ name: 'LeeMaaster', score: 700, place: 1, me: true }]);
   assert.equal(scores.size, 1);
@@ -177,6 +191,14 @@ test('verified Supabase identity binds a guest flight to the account, resumes on
     assert.equal(status,expected,action);
     return {body,header};
   }
+  let v=(await send(a,null,'start',{mode:'practice'})).body;
+  for(let i=0;i<7;i++){
+    const q=questions.find(q=>q.title===v.question.title);
+    v=(await send(a,null,'answer',{mode:'practice',turn:v.turn,answer:q.example})).body;
+    if(i<6)v=(await send(a,null,'next',{mode:'practice',turn:v.turn})).body;
+  }
+  assert.equal(v.progress.coins,7);
+  await send(a,null,'wear',{item:'daisy',buy:true});
   const guest = (await send(a,null,'start')).body;
   assert.equal(guest.profile.signedIn,false);
   const started = (await send(a,'account-token-one','status')).body;
@@ -185,6 +207,8 @@ test('verified Supabase identity binds a guest flight to the account, resumes on
   assert.equal(started.profile.name,'Vliegpiloot');
   const same = (await send(b,'account-token-one','start')).body;
   assert.equal(same.turn,guest.turn);
+  assert.equal(same.progress.coins,3);
+  assert.equal(same.progress.equipped.pilot,'daisy');
   assert.equal(same.profile.name,'Vliegpiloot');
   const blocked = await send(a,null,'status',{},401);
   assert.ok(blocked.header['Set-Cookie'].some(x=>x.startsWith('ph=;')));

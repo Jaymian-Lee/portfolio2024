@@ -1,0 +1,142 @@
+'use strict';
+const catalog = require('./catalog');
+const { kvPipeline, polderhopSave } = require('../kv');
+const playerId = (user) => (user.account ? 'a' + user.account : 'g' + user.device);
+const owns = (item, p) => (item.cost ? p.bought.includes(item.id) : p.flights >= item.flights);
+function monday(day, offset = 0) {
+  const date = new Date(day);
+  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + offset * 7);
+  return date.toISOString().slice(0, 10);
+}
+function fresh(week) {
+  return {
+    week,
+    days: {},
+    coins: 0,
+    flights: 0,
+    bought: [],
+    equipped: { balloon: 'tulip', pilot: 'koos', basket: 'reed' },
+    wins: 0,
+  };
+}
+// Settle the closed week lazily. Reading a finished game never earns its reward again.
+async function settle(p, id, week) {
+  if (p.week === week) return 0;
+  let bonus = 0;
+  if (Object.keys(p.days).length) {
+    const key = 'polderhop:week:' + p.week;
+    const [mine, top] = await kvPipeline([
+      ['ZSCORE', key, id],
+      ['ZRANGE', key, '0', '0', 'REV', 'WITHSCORES'],
+    ]);
+    if (mine != null && Number(mine) === Number(top[1])) {
+      bonus = 50;
+      p.wins++;
+      p.coins += bonus;
+      p.lastWin = p.week;
+    }
+  }
+  p.days = {};
+  p.week = week;
+  return bonus;
+}
+function merge(p, other) {
+  let transfer = other.coins;
+  p.flights += other.flights;
+  const duplicateWin = p.lastWin && p.lastWin === other.lastWin;
+  p.wins += other.wins - (duplicateWin ? 1 : 0);
+  if (duplicateWin) transfer -= 50;
+  if (other.lastWin && (!p.lastWin || other.lastWin > p.lastWin)) p.lastWin = other.lastWin;
+  p.bought = [...new Set([...p.bought, ...other.bought])];
+  // Only one daily result per account, even when two devices played offline from each other.
+  for (const [day, entry] of Object.entries(other.days)) {
+    if (p.days[day]) {
+      transfer -= entry.earned;
+      p.flights--;
+    } else p.days[day] = entry;
+  }
+  p.coins += Math.max(transfer, 0);
+}
+function land(p, day, score, daily, first) {
+  if ((daily && p.days[day]) || (!daily && !score)) return { earned: 0 };
+  const base = daily ? 10 : 4;
+  const extra = Math.floor(score / (daily ? 100 : 200));
+  const bonus = first ? 10 : 0;
+  const earned = base + extra + bonus;
+  p.coins += earned;
+  p.flights++;
+  if (daily) p.days[day] = { score, earned };
+  const gift = catalog.find((i) => i.flights === p.flights)?.name;
+  return { base, extra, bonus, earned, gift };
+}
+function wear(p, id, buy) {
+  const item = catalog.find((i) => i.id === id);
+  if (!item) return 'Dit artikel bestaat niet.';
+  if (!owns(item, p)) {
+    if (item.flights) return 'Maak eerst ' + item.flights + ' vluchten af.';
+    if (!buy || p.coins < item.cost) return 'Je hebt nog niet genoeg muntjes.';
+    p.coins -= item.cost;
+    p.bought.push(id);
+  }
+  p.equipped[item.slot] = id;
+}
+async function prepare(user, day, landing, order) {
+  const week = monday(day),
+    id = playerId(user),
+    guest = user.account ? 'g' + user.device : '';
+  const reads = [['GET', 'polderhop:purse:' + id]];
+  if (guest) reads.push(['GET', 'polderhop:purse:' + guest]);
+  if (landing?.daily) reads.push(['ZCOUNT', 'polderhop:flight:' + day + ':all', '(' + landing.score, '+inf']);
+  const data = await kvPipeline(reads);
+  const before = data[0],
+    other = guest ? data[1] : null;
+  const p = before ? JSON.parse(before) : other ? JSON.parse(other) : fresh(week);
+  let weekly = await settle(p, before ? id : guest || id, week);
+  if (before && other) {
+    const temp = JSON.parse(other);
+    const guestBonus = await settle(temp, guest, week);
+    if (temp.lastWin !== p.lastWin) weekly += guestBonus;
+    merge(p, temp);
+  }
+  const first = landing?.daily ? Number(data.at(-1)) === 0 : undefined;
+  const reward = landing ? land(p, day, landing.score, landing.daily, first) : undefined;
+  const error = order ? wear(p, order.item, order.buy === true) : undefined;
+  const days = Object.values(p.days);
+  const next = JSON.stringify(p);
+  const changed = other || (next !== before && (before || landing || (order && !error)));
+  return {
+    reward,
+    progress: {
+      coins: p.coins,
+      flights: p.flights,
+      available: catalog.filter((i) => i.cost && i.cost <= p.coins && !owns(i, p)).length,
+      owned: catalog.filter((i) => owns(i, p)).map((i) => i.id),
+      equipped: p.equipped,
+      weekly,
+      wins: p.wins,
+      lastWin: p.lastWin,
+    },
+    error,
+    write: changed
+      ? {
+          before,
+          other,
+          id,
+          guest,
+          next,
+          week,
+          first,
+          landingScore: landing?.score,
+          score: days.length ? days.reduce((a, b) => a + b.score, 0) : null,
+        }
+      : null,
+  };
+}
+async function inventory(user, day, order) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { progress, write, error } = await prepare(user, day, null, order);
+    if (!write || (await polderhopSave(write))) return { progress, error };
+  }
+  throw Error('Concurrent shop update');
+}
+module.exports = { catalog, playerId, monday, prepare, inventory, land, wear, fresh, merge };

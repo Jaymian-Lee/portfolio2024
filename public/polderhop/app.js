@@ -1,3 +1,4 @@
+import { store, stall, earnings } from './shop.js';
 import { usePasskey } from './profile.js';
 import { panorama } from './sky.js';
 import { pilotAnimator } from './pilot.js';
@@ -112,7 +113,35 @@ async function api(action, extra = {}) {
 }
 const pilot = $('#pilot');
 const koos = $('#koos');
-const react = pilotAnimator(koos);
+let progress;
+const react = pilotAnimator(koos, () => progress?.equipped);
+function updateProgress(p) {
+  progress = p;
+  if (p.weekly) toast('Weekwinnaar! +' + p.weekly + ' muntjes voor Koos.');
+  if ($('.stall')) $('.stall').outerHTML = stall(progress);
+  for (const b of document.querySelectorAll('.loot')) b.outerHTML = earnings(state.reward, progress);
+  react('wave', 1100);
+}
+async function shop(gift) {
+  const version = ++boardVersion;
+  dialog('De Luchtkraam', '<div id="shop">Even uitpakken…</div>');
+  try {
+    const s = await api('shop');
+    if (version !== boardVersion || !modal.open || !$('#shop')) return;
+    updateProgress(s.progress);
+    store({
+      root: $('#shop'),
+      api,
+      effect,
+      update: updateProgress,
+      gift,
+      profile: mode === 'daily' ? daily?.profile : null,
+      ...s,
+    });
+  } catch (e) {
+    if ($('#shop')) $('#shop').textContent = e.message;
+  }
+}
 // Keep the balloon near the horizon as the height of both panels changes.
 // On phones the software keyboard may cover part of the layout viewport.
 function fitScreen() {
@@ -198,7 +227,7 @@ function home() {
     <h1>Polder<span>hop</span></h1>
     <p>Hoe zeldzamer je antwoord, hoe hoger je vliegt.</p>
     </div>
-    <div class="menu panel">
+    ${stall(progress)}<div class="menu panel">
       <div class="tag">7 vragen ${badge('tulip')} 30 seconden per vraag</div>
       ${btn('daily', label, 'primary')}
       ${btn('practice', 'Vrij oefenen', 'practice')}
@@ -350,7 +379,7 @@ function result(s) {
   const r = s.history.at(-1),
     v = r.points;
   const level = tier(v);
-  react(level >= 4 ? 'rare' : v ? 'win' : 'timeout', level >= 4 ? 1850 : 1400);
+  react(level >= 4 ? 'rare' : v ? 'win' : 'timeout', level >= 4 ? 1850 : 1400, level);
   main.innerHTML =
     hud(s) +
     `<section class="panel dock result" data-tier="${level}" aria-live="polite">
@@ -514,10 +543,11 @@ function passport(page = 'player') {
       ? 'Je staat erop!'
       : page === 'create'
         ? 'Maak je account'
-        : page === 'login' ? 'Welkom terug'
-        : page === 'remove'
-          ? 'Profiel wissen?'
-          : 'Vliegpas';
+        : page === 'login'
+          ? 'Welkom terug'
+          : page === 'remove'
+            ? 'Profiel wissen?'
+            : 'Vliegpas';
   const samePlayer = finished && s.posted.name === profile.name;
   const ticket = `<div class="ticket">
  <img src="balloon.webp" alt="">
@@ -530,25 +560,31 @@ function passport(page = 'player') {
   let body = '';
   if (page === 'remove' && profile.provider === 'passkey') {
     body =
-      '<p>Je spelersnaam en profiel worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
+      '<p>Je spelersnaam, profiel, collectie en muntjes worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
       btn('deleteProfile', 'Profiel wissen') +
       btn('player', 'Annuleren', 'primary');
   } else if (signed) {
     body =
-      '<p>Je speelt met je eigen naam. Je dagscore staat automatisch in het klassement.</p>' +
+      '<p>Je collectie en muntjes horen bij je account. Je dagscore staat automatisch in het klassement.</p>' +
       (profile.provider === 'supabase' ? '<p>Je blijft op dit apparaat ingelogd.</p>' : '') +
       btn('done', 'Verder', 'primary') +
       btn('logout', 'Uitloggen') +
       (profile.provider === 'passkey' ? link('remove', 'Profiel wissen') : '');
   } else if (page === 'create' || page === 'login') {
     const register = page === 'create';
-    body = `<form id="signup">
+    body =
+      `<form id="signup">
       ${register ? '<label for="nickname">Gebruikersnaam</label><input id="nickname" name="username" autocomplete="nickname" minlength="2" maxlength="18" placeholder="Jouw pilotennaam" required>' : ''}
       <label for="account-email">E-mailadres</label><input id="account-email" name="email" type="email" autocomplete="username" maxlength="254" placeholder="jij@voorbeeld.nl" required>
       <label for="account-password">Wachtwoord</label><input id="account-password" name="password" type="password" autocomplete="${register ? 'new-password' : 'current-password'}" ${register ? 'minlength="10"' : ''} maxlength="72" placeholder="${register ? 'Minimaal 10 tekens' : 'Je wachtwoord'}" required>
       <p>${register ? 'Geen bevestigingsmail. Bewaar je wachtwoord goed.' : 'Je blijft op dit apparaat ingelogd.'}</p>
       <button class="primary" type="submit">${register ? 'Registreren' : 'Inloggen'}</button>
-      </form>` + link(register ? 'login' : 'create', register ? 'Heb je al een account? Inloggen' : 'Nog geen account? Registreren') + link('player', 'Terug');
+      </form>` +
+      link(
+        register ? 'login' : 'create',
+        register ? 'Heb je al een account? Inloggen' : 'Nog geen account? Registreren',
+      ) +
+      link('player', 'Terug');
   } else {
     const intro =
       finished && samePlayer
@@ -559,16 +595,20 @@ function passport(page = 'player') {
     body =
       '<p>' +
       intro +
+      ' Bij inloggen neem je ook je collectie en muntjes mee.' +
       '</p>' +
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
-      '<details class="legacy-passkey"><summary>Al eerder een passkey gemaakt?</summary>' + link('legacyLogin', 'Inloggen met bestaande passkey') + '</details>' +
+      '<details class="legacy-passkey"><summary>Al eerder een passkey gemaakt?</summary>' +
+      link('legacyLogin', 'Inloggen met bestaande passkey') +
+      '</details>' +
       link('done', 'Gast blijven');
   }
   dialog(
     headline,
     '<div class="passport">' +
-      (['create','login'].includes(page) ? '' : ticket) +
+      (['create', 'login'].includes(page) ? '' : ticket) +
+      (page === 'finish' ? earnings(s.reward, progress) : '') +
       body +
       '<p class="alert" role="status" id="accountStatus"></p></div>',
   );
@@ -578,15 +618,17 @@ function passport(page = 'player') {
       e.preventDefault();
       account(page === 'create' ? 'register' : 'passwordLogin', Object.fromEntries(new FormData(form)));
     };
-    (form.querySelector('input'))?.focus({ preventScroll: true });
+    form.querySelector('input')?.focus({ preventScroll: true });
   } else $('.passport button')?.focus({ preventScroll: true });
 }
 let authenticating = false;
 async function passwordAccount(action, fields = {}) {
   const r = await fetch('/api/polderhop/account', {
-    method: 'POST', credentials: 'same-origin',
-    headers: {'Content-Type':'application/json','X-Polderhop':'1'},
-    body: JSON.stringify({ action, ...fields }), signal: AbortSignal.timeout(9000),
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Polderhop': '1' },
+    body: JSON.stringify({ action, ...fields }),
+    signal: AbortSignal.timeout(9000),
   });
   const result = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(result.error || 'Geen verbinding. Probeer het opnieuw.');
@@ -599,8 +641,7 @@ async function account(action, fields) {
   const buttons = modal.querySelectorAll('button,input');
   const inResults = world.classList.contains('final');
   for (const b of buttons) b.disabled = true;
-  status.textContent =
-    action === 'legacyLogin' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
+  status.textContent = action === 'legacyLogin' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
   try {
     if (action === 'legacyLogin') await usePasskey(api);
     else if (action === 'register' || action === 'passwordLogin') {
@@ -645,7 +686,7 @@ function finish(s) {
     <section class="panel finalCard">
       <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
       <div class="total">${s.score}<small>pt</small><span>${badge('balloon')}${alt(s)}</span></div>
-      <div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
+      ${earnings(s.reward, progress)}<div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
       <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
       <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
       ${btn('home', 'Startscherm', 'plain')}
@@ -679,6 +720,10 @@ async function send(action, extra = {}) {
   try {
     const s = await api(action === 'refresh' ? 'status' : action, { turn: prev?.turn, ...extra });
     state = s;
+    if (s.progress) {
+      progress = s.progress;
+      if (progress.weekly) toast('Weekwinnaar! +' + progress.weekly + ' muntjes voor Koos.');
+    }
     if (mode === 'daily') daily = s;
     $('time').textContent = dateLabel(s.day);
     if (s.phase === 'home' || (action === 'status' && !extra.expired)) {
@@ -755,32 +800,40 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je spel, tellingen en score bewaren we acht dagen. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je muntjes en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
 
-async function board(yesterday = false) {
+async function board(yesterday = false, week = false) {
   const version = ++boardVersion;
   const tabs =
     '<div class="buttons tabs">' +
     btn('today', 'Vandaag', 'small') +
     btn('yesterday', 'Gisteren', 'small') +
+    btn('week', 'Deze week', 'small') +
+    btn('lastweek', 'Vorige week', 'small') +
     '</div>';
   dialog('Klassement', tabs + '<div id="rows">Laden…</div>');
-  $('[data-action=' + (yesterday ? 'yesterday' : 'today') + ']').setAttribute('aria-pressed', 'true');
+  $(
+    '[data-action=' + (week ? (yesterday ? 'lastweek' : 'week') : yesterday ? 'yesterday' : 'today') + ']',
+  ).setAttribute('aria-pressed', 'true');
   try {
-    const s = await api('board', { yesterday });
+    const s = await api('board', { yesterday, week });
     if (version !== boardVersion || !$('#rows')) return;
     $('#rows').innerHTML =
       '<div class="sub">' +
-      dateLabel(s.day) +
+      (week
+        ? 'Vanaf ' + dateLabel(s.day) + ' · Som van de dagscores · 50 muntjes voor plek 1'
+        : dateLabel(s.day)) +
       '</div>' +
       (s.rows.length
         ? rankings(s.rows)
-        : yesterday
-          ? 'Gisteren zijn er geen scores geplaatst.'
-          : 'Nog geen scores. Pak jij de eerste plek?');
+        : week
+          ? 'Geen dagvluchten in deze week.'
+          : yesterday
+            ? 'Gisteren zijn er geen scores geplaatst.'
+            : 'Nog geen scores. Pak jij de eerste plek?');
   } catch {
     if (version === boardVersion && $('#rows'))
       $('#rows').textContent = 'Laden mislukt. Probeer het opnieuw.';
@@ -842,6 +895,15 @@ document.addEventListener('click', (e) => {
     case 'board':
     case 'today':
       board();
+      break;
+    case 'shop':
+      shop(button.classList.contains('gift') ? state?.reward?.gift : null);
+      break;
+    case 'week':
+      board(false, true);
+      break;
+    case 'lastweek':
+      board(true, true);
       break;
     case 'yesterday':
       board(true);

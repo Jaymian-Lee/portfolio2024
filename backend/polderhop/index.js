@@ -2,6 +2,7 @@
 const { identity, accountAction, guestName, profileKey } = require('./identity');
 const { advance, nonce, dayKey, report, scaleFor } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
+const { catalog, playerId, monday, prepare, inventory } = require('./progress');
 const authActions = ['begin', 'verify', 'logout', 'deleteProfile'];
 const hits = new Map();
 let reset = 0,
@@ -28,9 +29,16 @@ async function namesFor(day, ids) {
   const names = new Map(owners.map((id, i) => [id, profiles[i] && JSON.parse(profiles[i]).name]));
   return records.map((g, i) => names.get(g?.owner) || g?.posted || guestName(ids[i], day));
 }
-async function ranked(day, raw, player) {
+async function weekNames(week, ids) {
+  if (!ids.length) return [];
+  const names = await kvPipeline(ids.map((id) => ['GET', profileKey(id.slice(1))]));
+  return ids.map((id, i) =>
+    id.startsWith('a') && names[i] ? JSON.parse(names[i]).name : guestName(id.slice(1), week),
+  );
+}
+async function ranked(day, raw, player, labels = namesFor) {
   const ids = raw.filter((_, i) => !(i % 2));
-  const names = await namesFor(day, ids);
+  const names = await labels(day, ids);
   let last, place;
   return ids.map((id, i) => {
     const score = Number(raw[2 * i + 1]);
@@ -39,15 +47,15 @@ async function ranked(day, raw, player) {
     return { name: names[i], score, place, me: id === player };
   });
 }
-async function leaderboard(day, all, player) {
+async function leaderboard(day, all, player, labels = namesFor) {
   const [raw, mine] = await kvPipeline([
     ['ZRANGE', all, '0', '19', 'REV', 'WITHSCORES'],
     ['ZSCORE', all, player],
   ]);
-  const rows = await ranked(day, raw, player);
+  const rows = await ranked(day, raw, player, labels);
   if (mine != null && !rows.some((r) => r.me)) {
     const [ahead] = await kvPipeline([['ZCOUNT', all, '(' + mine, '+inf']]);
-    const [name] = await namesFor(day, [player]);
+    const [name] = await labels(day, [player]);
     rows.push({ place: Number(ahead) + 1, name, score: Number(mine), me: true });
   }
   return { day, rows };
@@ -63,8 +71,12 @@ async function dailyPlayer(prefix, user, action) {
   ]);
   if (known) return known;
   const owner = raw && JSON.parse(raw).owner;
-  const id = user.provider === 'supabase' && !raw ? user.account :
-    owner && owner !== user.account ? user.account : user.device;
+  const id =
+    user.provider === 'supabase' && !raw
+      ? user.account
+      : owner && owner !== user.account
+        ? user.account
+        : user.device;
   if (action === 'board' || (!raw && action !== 'start')) return id;
   const [, bound] = await kvPipeline([
     ['SET', link, id, 'NX', 'EX', 691200],
@@ -74,6 +86,14 @@ async function dailyPlayer(prefix, user, action) {
 }
 async function run(user, body, now) {
   let day = dayKey(now);
+  if (body.action === 'shop' || body.action === 'wear') {
+    const s = await inventory(user, day, body.action === 'wear' ? body : null);
+    return { ...s, catalog };
+  }
+  if (body.action === 'board' && body.week) {
+    const week = monday(day, body.yesterday ? -1 : 0);
+    return leaderboard(week, 'polderhop:week:' + week, playerId(user), weekNames);
+  }
   if (body.action === 'board' && body.yesterday)
     day = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
   const prefix = 'polderhop:flight:' + day + ':';
@@ -88,35 +108,46 @@ async function run(user, body, now) {
     const previous = raw && JSON.parse(raw);
     if (previous?.authOwner && previous.authOwner !== user.account)
       throw Object.assign(Error('account required'), { status: 401 });
-    const { view, g, changed, completed } = advance(
-      previous,
-      body,
-      day,
-      salt,
-      mode,
-      player,
-      now,
-    );
-    const claim = mode === 'daily' && user.account && g &&
+    const { view, g, changed, completed } = advance(previous, body, day, salt, mode, player, now);
+    const claim =
+      mode === 'daily' &&
+      user.account &&
+      g &&
       (user.provider === 'supabase' ? !g.authOwner : view.phase === 'finish' && !g.owner);
     if (claim) {
       g.owner = user.account;
       if (user.provider === 'supabase') g.authOwner = user.account;
       delete g.posted;
     }
+    // Also credit the current day's completed flights from before the shop opened.
+    const landing =
+      view.phase === 'finish' &&
+      !g.reward &&
+      (changed || (mode === 'daily' && (!g.owner || g.owner === user.account)));
+    const purse = landing ? await prepare(user, day, { daily: mode === 'daily', score: g.score }) : null;
+    if (landing) g.reward = purse.reward;
     if (
-      (changed || claim) &&
+      (changed || claim || landing) &&
       !(await polderhopCommit(
         key,
         raw,
         JSON.stringify(g),
         completed ? { player, score: g.score, choices: g.history.map((r) => r.choice) } : null,
+        purse?.write,
       ))
     )
       continue;
+    if (purse) view.progress = purse.progress;
+    else if (body.action === 'status' || body.action === 'start' || view.phase === 'finish')
+      view.progress = (await inventory(user, day)).progress;
     const signedIn = Boolean(user.account);
-    view.profile = { signedIn, name: user.name || guestName(user.device, day), ...(signedIn ? { provider: user.provider } : {}) };
+    view.profile = {
+      signedIn,
+      name: user.name || guestName(user.device, day),
+      ...(signedIn ? { provider: user.provider } : {}),
+    };
     if (view.phase === 'finish') {
+      view.reward = g.reward;
       if (mode === 'practice') view.report = report(g);
       else {
         view.report = await stats(prefix, g, day, player);
@@ -160,7 +191,9 @@ module.exports = async function polderhop(req, res) {
   hits.set(bucket, (hits.get(bucket) || 0) + 1);
   if (hits.get(bucket) > (auth ? 40 : 240)) return res.status(429).json({ error: 'rate' });
   if (
-    !['status', 'board', 'start', 'next', 'answer', 'complete', ...authActions].includes(body?.action) ||
+    !['status', 'board', 'start', 'next', 'answer', 'complete', 'shop', 'wear', ...authActions].includes(
+      body?.action,
+    ) ||
     JSON.stringify(body).length > (body.action === 'verify' ? 32768 : 1024)
   )
     return res.status(400).json({ error: 'action' });
@@ -171,10 +204,12 @@ module.exports = async function polderhop(req, res) {
   } catch (error) {
     if (error.status === 401) {
       const current = res.getHeader('Set-Cookie');
-      res.setHeader('Set-Cookie', [...(current ? [].concat(current) : []),
+      res.setHeader('Set-Cookie', [
+        ...(current ? [].concat(current) : []),
         'ph=; HttpOnly; SameSite=Strict; Path=/api/polderhop; Max-Age=0' +
-        (process.env.NODE_ENV === 'production' ? '; Secure' : '')]);
-      return res.status(401).json({error:'Je sessie is verlopen. Log opnieuw in.'});
+          (process.env.NODE_ENV === 'production' ? '; Secure' : ''),
+      ]);
+      return res.status(401).json({ error: 'Je sessie is verlopen. Log opnieuw in.' });
     }
     return res.status(503).json({ error: 'Tijdelijk niet beschikbaar' });
   }

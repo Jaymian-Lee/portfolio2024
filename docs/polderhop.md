@@ -29,3 +29,11 @@ Run `node --test tests/polderhop.test.cjs`. For a browser test use `CI=true npm 
 ## Accounts
 
 Polderhop has its own self-hosted Supabase Auth project. Set `POLDERHOP_AUTH_URL` to the private GoTrue endpoint from the Portfolio service. Email/password signup is enabled with auto-confirmation; there is no verification/recovery email flow. Login uses email and password; username is the public nickname (not a unique login identifier). Passwords are never stored in the browser or portfolio logs. Access/refresh credentials are secure HttpOnly SameSite=Strict cookies scoped to the Polderhop API, refreshed through Supabase; only a verified Supabase UUID determines the Redis player ID. The existing guest rankings, passkey logins and account-day binding remain intact. When a new account is created, the current guest flight may be claimed once. Account-linked flights use the existing eight-day game retention. Auth is never exposed directly to the internet, and no service-role key is needed by the website.
+
+## De Luchtkraam
+
+The game uses the verified Supabase player ID (or the existing passkey profile) to key the server-side collection in Redis. A guest wallet is linked to the browser cookie and moves to the account on the next authenticated game request. Buying an item equips it. IDs and prices are defined in `backend/polderhop/catalog.js`. Free flight milestones unlock automatically. The renderer and fitting room share the same pixel art. No currency is sold for real money.
+
+The final answer and its reward are committed together with the day score and the weekly sum. A daily finish earns 10 coins + floor(score / 100) and another 10 if nobody has scored higher at that moment. Practice earns 4 + floor(score / 200) after a nonzero result and never ranks. Tied leaders all win. Weeks use the Amsterdam date and start on Monday. Returning to the game after the week closes credits the 50-coin bonus once. Weekly rankings expire after 373 days, guest wallets after 365 days without a write. Account wallets have no TTL. The daily flight and its answer history retain their existing eight-day TTL. The game credits pre-release finishes on the launch day when reopened, using the standing at that time.
+
+Run `node --test tests/polderhop*.test.cjs` to cover the game, accounts, guest transfer, purchases and bonuses.
