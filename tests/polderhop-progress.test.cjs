@@ -135,3 +135,87 @@ test('Concurrent orders, legacy guest transfer, weekly sums and tied payouts are
   assert.equal((await inventory(signed, next)).progress.coins, 70);
   assert.equal((await inventory(signed, next)).progress.wins, 1);
 });
+
+test('Only account flights advance medals and concurrent claims pay each reward once', async () => {
+  const guest = { device: 'ribbons' };
+  const user = { ...guest, account: 'collector' };
+  const day = '2027-01-03';
+  const flight = { daily: false, score: 700, history: Array.from({ length: 7 }, () => ({ points: 100 })) };
+  const claim = (pilot, medal) => inventory(pilot, day, { action: 'collect', medal, amount: 9000 });
+  const save = async (pilot, entry) => {
+    const view = await prepare(pilot, day, entry);
+    if (view.write) assert.equal(await kv.polderhopSave(view.write), 1);
+    return view;
+  };
+  await save(guest, flight);
+  assert.ok((await claim(guest, 'all')).error);
+  assert.ok((await claim(user, 'takeoff')).error);
+  assert.ok((await claim(user, '__proto__')).error);
+  assert.deepEqual((await save(user, { score: 0, daily: false })).advances, []);
+  const result = await save(user, flight);
+  const album = result.progress.medals;
+  assert.equal(album.length, 16);
+  assert.equal(new Set(album.map((m) => m.id)).size, 16);
+  assert.equal(result.progress.lastMedal, 'crown');
+  assert.equal(result.progress.coins, 7);
+  assert.equal(album.find((m) => m.id === 'stars').value, 7);
+  assert.equal(album.find((m) => m.id === 'orbit').value, 1);
+  assert.ok((await claim(user, 'orbit')).error);
+  const other = { device: 'tablet', account: user.account };
+  const replies = await Promise.all([claim(user, 'takeoff'), claim(other, 'takeoff')]);
+  assert.deepEqual(
+    replies.filter((r) => r.payout).map((r) => r.payout),
+    [3],
+  );
+  const all = await Promise.all([claim(user, 'all'), claim(other, 'all'), claim(other, 'seven')]);
+  assert.equal(
+    all.reduce((sum, r) => sum + (r.payout || 0), 0),
+    64,
+  );
+  assert.ok((await claim(user, 'all')).error);
+  const saved = (await inventory(other, day)).progress;
+  assert.equal(saved.coins, 74);
+  assert.equal(saved.medals.filter((m) => m.claimed).length, 7);
+  assert.equal((await save(user, flight)).progress.coins, 81);
+  assert.ok((await claim(user, 'all')).error);
+});
+test('Streaks cross Amsterdam calendar boundaries, skip duplicates and reset after missed days', async () => {
+  const user = { device: 'streak', account: 'streak' };
+  const daily = async (day, points) => {
+    const score = points.reduce((s, n) => s + n, 0);
+    const v = await prepare(user, day, { daily: true, score, history: points.map((points) => ({ points })) });
+    if (v.write) assert.equal(await kv.polderhopSave(v.write), 1);
+    return Object.fromEntries(v.progress.medals.map((m) => [m.id, m.value]));
+  };
+  const first = await daily('2027-03-27', [70, 70, 0, 70]);
+  assert.equal(first.comet, 2);
+  assert.deepEqual(await daily('2027-03-27', [100, 100, 100]), first);
+  await daily('2027-03-28', [100]);
+  const third = await daily('2027-03-29', [70, 100, 70]);
+  assert.equal(third.comet, 3);
+  assert.equal(third.tulips, 3);
+  assert.equal(third.week, 3);
+  assert.equal(third.stars, 2);
+  const after = await daily('2027-03-31', [100]);
+  assert.equal(after.week, 3);
+  assert.equal(after.islands, 4);
+  assert.equal(after.trainer, 0);
+});
+
+test('All sixteen rewards are reachable and cannot be reclaimed after subsequent flights', () => {
+  const { record, collect, album } = require('../backend/polderhop/medals');
+  const wallet = fresh('2027-01-04');
+  const history = Array.from({ length: 7 }, () => ({ points: 100 }));
+  for (let i = 0; i < 100; i++) {
+    const day = new Date(Date.UTC(2027, 0, 4 + i)).toISOString().slice(0, 10);
+    record(wallet, day, { daily: i < 10, score: 700, history });
+  }
+  assert.ok(album(wallet).every((m) => m.value === m.goal));
+  const expected = album(wallet).reduce((sum, m) => sum + m.amount, 0);
+  assert.equal(collect(wallet, 'all').payout, expected);
+  assert.equal(wallet.coins, expected);
+  assert.ok(album(wallet).every((m) => m.claimed));
+  assert.deepEqual(record(wallet, '2027-06-02', { daily: false, score: 700, history }), []);
+  assert.ok(collect(wallet, 'all').error);
+  assert.equal(wallet.coins, expected);
+});

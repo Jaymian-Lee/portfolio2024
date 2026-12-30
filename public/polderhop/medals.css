@@ -1,0 +1,508 @@
+/* Embroidered flight patches */
+.patch,
+.flag,
+.shelf-star,
+.prize-fx {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--gold);
+}
+.patch svg,
+.flag svg,
+.shelf-star svg,
+.prize-fx svg {
+  shape-rendering: crispEdges;
+  width: 100%;
+  height: 100%;
+}
+.patch {
+  position: relative;
+  width: 42px;
+  height: 50px;
+  isolation: isolate;
+  filter: drop-shadow(0 3px #0c1525);
+  --rim: #ff926e;
+  --cloth: #b94150;
+}
+.patch.hue1 {
+  --rim: #ffe082;
+  --cloth: #b7722d;
+}
+.patch.hue2 {
+  --rim: #8af9e1;
+  --cloth: #18857e;
+}
+.patch.hue3 {
+  --rim: #d7adff;
+  --cloth: #8655cc;
+}
+.patch:before {
+  content: '';
+  position: absolute;
+  inset: 50% 12% 0;
+  background: linear-gradient(
+    90deg,
+    var(--cloth) 0 16%,
+    var(--rim) 16% 26%,
+    var(--cloth) 26% 74%,
+    var(--rim) 74% 84%,
+    var(--cloth) 84%
+  );
+  clip-path: polygon(10% 0, 90% 0, 100% 100%, 70% 81%, 56% 100%, 50% 65%, 44% 100%, 30% 81%, 0 100%);
+}
+.patch i,
+.patch i:before {
+  clip-path: polygon(
+    0 27%,
+    10% 27%,
+    10% 10%,
+    27% 10%,
+    27% 0,
+    73% 0,
+    73% 10%,
+    90% 10%,
+    90% 27%,
+    100% 27%,
+    100% 73%,
+    90% 73%,
+    90% 90%,
+    73% 90%,
+    73% 100%,
+    27% 100%,
+    27% 90%,
+    10% 90%,
+    10% 73%,
+    0 73%
+  );
+}
+.patch i {
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 1;
+  background: linear-gradient(140deg, #fffacf 20%, var(--rim) 20% 65%, var(--cloth) 65%);
+  display: grid;
+  place-items: center;
+}
+.patch i:before {
+  position: absolute;
+  content: '';
+  inset: 9%;
+  background: linear-gradient(125deg, #2c4260, #14172f 70%);
+}
+.patch svg {
+  position: absolute;
+  width: 55%;
+  height: 55%;
+  color: var(--rim);
+  filter: drop-shadow(0 2px var(--cloth));
+}
+.patch.locked {
+  filter: saturate(0.55) brightness(0.74);
+}
+.patch.locked i {
+  background: #5b7693;
+}
+.patch.shiny:after {
+  content: '';
+  position: absolute;
+  right: 4%;
+  top: 12%;
+  width: 4px;
+  height: 4px;
+  background: white;
+  box-shadow:
+    0 -4px var(--gold),
+    0 4px var(--gold),
+    4px 0 var(--gold),
+    -4px 0 var(--gold);
+  animation: shine-patch 1.65s steps(6) infinite;
+}
+@keyframes shine-patch {
+  0%,
+  100% {
+    scale: 0.5;
+    opacity: 0.5;
+  }
+  40% {
+    scale: 1.35;
+    opacity: 1;
+  }
+  78% {
+    scale: 0.9;
+    opacity: 1;
+  }
+}
+.flag {
+  display: flex;
+  gap: 4px;
+  font: 18px Pixel;
+  color: var(--gold);
+  background: #493344;
+  padding: 1px 5px;
+}
+.flag svg {
+  width: 14px;
+  height: 14px;
+}
+.shelf-star {
+  width: 32px;
+}
+.starbar {
+  display: block;
+  width: 100%;
+  height: 7px;
+  background: #0a1427;
+  box-shadow: 0 1px #465574;
+}
+.starbar i {
+  display: block;
+  height: 100%;
+  width: var(--pct);
+  background: repeating-linear-gradient(90deg, #ffbe58 0 10px, #ed9847 10px 12px);
+  border-top: 2px solid #ffdf97;
+  animation: starfill 0.65s steps(16) both;
+}
+@keyframes starfill {
+  from {
+    width: 0;
+  }
+}
+.prize-fx {
+  position: fixed;
+  pointer-events: none;
+  z-index: 100;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  filter: drop-shadow(0 3px #a95a39) drop-shadow(0 0 7px #ffb82baa);
+}
+.prize-fx:has(.drop) {
+  filter: drop-shadow(0 0 5px #7afaff);
+}
+button.album-link,
+button.pilot-awards {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  background: linear-gradient(108deg, #313552, #242941);
+  gap: 12px;
+  padding: 12px;
+  letter-spacing: 0;
+  font: 23px/1 Pixel;
+  text-transform: none;
+  box-shadow: inset 0 -3px #151b30;
+  border-color: #706382;
+  color: var(--cream);
+}
+button.album-link:hover,
+button.pilot-awards:hover {
+  background: #3d4469;
+}
+.album-link > span:last-child,
+.pilot-awards > .medal-label {
+  flex: 1;
+}
+.album-link small,
+.pilot-awards em {
+  display: block;
+  color: var(--gold);
+  font:
+    13px/1.3 Consolas,
+    monospace;
+  margin-top: 3px;
+}
+.album-link .patches {
+  display: flex;
+  align-items: center;
+}
+.album-link .patch {
+  width: 30px;
+  height: 36px;
+  margin-left: -4px;
+}
+.album-link .starbar,
+.pilot-awards .starbar {
+  margin: 6px 0;
+  height: 5px;
+}
+button.pilot-awards {
+  width: 100%;
+  justify-content: start;
+  padding: 7px 12px;
+}
+button.pilot-awards.ripe {
+  border-color: #e7ad5e;
+  background: linear-gradient(105deg, #502b44, #373056 60%, #28375a);
+}
+button.pilot-awards.ripe:hover {
+  background: #573958;
+}
+.portrait-frame,
+.player .portrait-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  flex: none;
+}
+.portrait-frame canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+.ticket .portrait-frame canvas {
+  width: 100%;
+}
+.player .portrait-frame canvas {
+  width: 38px;
+}
+.portrait-frame .patch {
+  position: absolute;
+  bottom: -4px;
+  right: -5px;
+  width: 21px;
+  height: 25px;
+}
+.portrait-frame .patch:after {
+  display: none;
+}
+.player .portrait-frame .patch {
+  width: 16px;
+  height: 19px;
+  bottom: -2px;
+  right: -3px;
+}
+.pilot-awards canvas {
+  width: 64px;
+  background: #111b34;
+  clip-path: var(--pixel);
+}
+.pilot-awards small {
+  display: block;
+  font:
+    11px/1.3 Consolas,
+    monospace;
+  color: #d4cbef;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+dialog:has(#album) {
+  padding: 16px;
+  max-width: min(96vw, 572px);
+  max-height: 96dvh;
+  background: linear-gradient(#29385b, #142137 40%);
+  border-color: #8690ae;
+}
+dialog:has(#album) #modal-title {
+  font-size: 32px;
+  color: #ffe4a0;
+  line-height: 1.25;
+  margin-right: 124px;
+}
+#album .vault {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  right: 62px;
+  top: 17px;
+  font: 22px Pixel;
+  background: #0d1a31;
+  color: #d5fbff;
+  padding: 3px 9px;
+  clip-path: var(--pixel);
+}
+.shelf {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 12px;
+  margin: 12px 0 4px;
+  background: linear-gradient(110deg, #3b4168, #443053);
+  clip-path: var(--pixel);
+}
+.shelf h3,
+.award-row h3 {
+  font-size: 22px;
+  line-height: 1.1;
+  text-transform: none;
+  letter-spacing: 0;
+  margin: 0;
+}
+.shelf .starbar {
+  margin-top: 7px;
+}
+.shelf p {
+  margin: 0;
+  grid-column: 1/-1;
+  color: #ffdc94;
+  font-size: 13px;
+}
+#album button {
+  letter-spacing: 0.7px;
+  font-size: 19px;
+  gap: 6px;
+}
+#album .drop {
+  height: 16px;
+  width: 14px;
+}
+#album button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.award-list {
+  max-height: min(53dvh, 520px);
+  overflow: auto;
+  scrollbar-color: #516386 #112138;
+  scrollbar-width: thin;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+.award-list:focus-visible {
+  outline: 2px dashed #88c4f1;
+  outline-offset: 1px;
+}
+.award-list h4 {
+  font: 17px Pixel;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 1.6px;
+  margin: 12px 0 6px;
+}
+.award-row {
+  display: grid;
+  grid-template-columns: 44px 1fr 85px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background: #223753;
+  border: 1px solid #3c5371;
+  margin-bottom: 6px;
+  clip-path: var(--pixel);
+}
+.award-row.lit {
+  background: linear-gradient(115deg, #533042, #2f304f 65%);
+  border-color: #99695b;
+}
+.award-row.lit h3 {
+  color: #ffda80;
+}
+.award-row p {
+  font-size: 12px;
+  color: #d3dfee;
+  margin: 4px 0 6px;
+  line-height: 1.32;
+}
+.award-row > b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: 19px Pixel;
+  color: #94e4ec;
+}
+.award-row .primary {
+  display: block;
+  line-height: 1.12;
+  padding: 6px;
+}
+.fraction {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: #c1d9e8;
+}
+.album-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 500px) {
+  dialog:has(#album) {
+    padding: 10px;
+  }
+  dialog:has(#album) #modal-title {
+    font-size: 26px;
+    margin-right: 100px;
+  }
+  dialog:has(#album) #close {
+    top: 6px;
+    right: 6px;
+    min-height: 34px;
+    width: 32px;
+  }
+  #album .vault {
+    right: 44px;
+    top: 9px;
+    font-size: 19px;
+  }
+  #album button {
+    font-size: 17px;
+    padding-inline: 5px;
+    letter-spacing: 0;
+  }
+  .award-row {
+    grid-template-columns: 32px 1fr 62px;
+    gap: 7px;
+    padding: 9px 5px;
+  }
+  .patch {
+    width: 32px;
+    height: 38px;
+  }
+  .award-row h3,
+  .shelf h3 {
+    font-size: 19px;
+  }
+  .award-row p,
+  .shelf p {
+    font-size: 11px;
+  }
+  .shelf {
+    padding: 9px;
+    gap: 5px 8px;
+  }
+  .album-link .patch {
+    width: 24px;
+    height: 29px;
+  }
+  .award-row > b {
+    font-size: 16px;
+    gap: 3px;
+  }
+  button.pilot-awards {
+    font-size: 20px;
+    padding: 8px;
+    gap: 8px;
+  }
+  .pilot-awards canvas {
+    width: 52px;
+  }
+  .album-link small,
+  .pilot-awards em {
+    font-size: 11px;
+  }
+}
+@media (max-width: 360px) {
+  dialog:has(#album) #modal-title .sprite,
+  .album-link .patch:last-child {
+    display: none;
+  }
+}
+@media (max-height: 650px) {
+  .award-list {
+    max-height: calc(96dvh - 242px);
+    min-height: 100px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .starbar i,
+  .patch.shiny:after {
+    animation: none;
+  }
+}

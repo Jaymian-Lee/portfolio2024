@@ -1,3 +1,4 @@
+import { portrait, flag, albumLink, arrivalCard, animatePilot, openAlbum } from './medals.js';
 import { store, stall, earnings, drops } from './shop.js';
 import { visit } from './chat.js';
 import { usePasskey } from './profile.js';
@@ -122,6 +123,11 @@ function updateProgress(p) {
   const boat = $('.stall');
   if (boat) stall(progress, boat);
   for (const b of document.querySelectorAll('.loot')) b.outerHTML = earnings(state.reward, progress);
+  if ($('.pilot-awards')) {
+    $('.pilot-awards').outerHTML = arrivalCard(p);
+  }
+  if ($('.player')) $('.player').outerHTML = playerButton(daily?.profile);
+  animatePilot(p);
   react('wave', 1100);
 }
 async function shop(gift, preview) {
@@ -236,6 +242,7 @@ function home() {
       ${btn('practice', 'Vrij oefenen', 'practice')}
     ${playerButton(daily?.profile)}
     </div></div>`;
+  animatePilot(progress);
   fly({ score: 0 });
 }
 const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][tier(points)];
@@ -517,9 +524,13 @@ function playerButton(profile) {
   if (!profile) return '';
   const name = profile.name;
   return (
-    '<button class="player" data-action="player"><img src="frog.svg" alt=""><span>' +
+    '<button class="player" data-action="player">' +
+    portrait(progress) +
+    '<span>' +
     escapeText(name) +
-    '</span><strong>' +
+    '</span>' +
+    flag(progress) +
+    '<strong>' +
     (profile.signedIn ? 'Profiel' : 'Inloggen') +
     '</strong></button>'
   );
@@ -558,7 +569,7 @@ function passport(page = 'player') {
             : 'Vliegpas';
   const samePlayer = finished && s.posted.name === profile.name;
   const ticket = `<div class="ticket">
- <img src="balloon.webp" alt="">
+ ${portrait(progress, true)}
  <div><small>${signed ? 'Piloot' : 'Gast'} · ${dateLabel(s.day)}</small>
  <strong>${escapeText(profile.name)}</strong>
  <span>${samePlayer ? '#' + s.posted.place + ' in het dagklassement' : 'Polderhop · Nederland'}</span></div>
@@ -573,7 +584,8 @@ function passport(page = 'player') {
       btn('player', 'Annuleren', 'primary');
   } else if (signed) {
     body =
-      '<p>Je collectie en druppels horen bij je account. Je dagscore staat automatisch in het klassement.</p>' +
+      albumLink(progress) +
+      btn('shop', 'Naar de winkel · ' + drops(progress.coins)) +
       (profile.provider === 'supabase' ? '<p>Je blijft op dit apparaat ingelogd.</p>' : '') +
       btn('done', 'Verder', 'primary') +
       btn('logout', 'Uitloggen') +
@@ -603,7 +615,7 @@ function passport(page = 'player') {
     body =
       '<p>' +
       intro +
-      ' Maak een account aan of log in om vanaf je volgende vlucht druppels te verdienen. Je collectie en saldo gaan mee.' +
+      ' Maak een account aan of log in om vanaf je volgende vlucht medailles en druppels te verdienen. Je collectie en saldo gaan mee.' +
       '</p>' +
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
@@ -622,6 +634,7 @@ function passport(page = 'player') {
       body +
       '<p class="alert" role="status" id="accountStatus"></p></div>',
   );
+  animatePilot(progress);
   if (returnItem) $('.passport').dataset.returnItem = returnItem;
   modal.scrollTop = 0;
   const form = $('#signup');
@@ -702,6 +715,7 @@ function finish(s) {
     <section class="panel finalCard">
       <div class="tag logTitle">${badge('book')}${d ? 'Vluchtlogboek' : 'Oefenvlucht'}<span>${dateLabel(s.day)}</span></div>
       <div class="total">${s.score}<small>pt</small><span>${badge('balloon')}${alt(s)}</span></div>
+      ${arrivalCard(progress, s.advances)}
       ${earnings(s.reward, progress)}<div class="breakdown">${s.history.map((r, i) => details(s, r, i)).join('')}</div>
       <p class="hint">Tik op een vraag voor de zeldzaamste antwoorden.</p>
       <div class="buttons">${btn('share', 'Deel score', 'primary')}${btn('practice', d ? 'Vrij oefenen' : 'Nog een keer')}</div>
@@ -723,6 +737,7 @@ function finish(s) {
       .then((b) => (target.innerHTML = rankings(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.'))
       .catch(() => (target.textContent = 'Laden mislukt.'));
   }
+  animatePilot(progress, s.advances, effect);
   offerProfile(s);
   if (s.feedback?.error) toast(s.feedback.error);
 }
@@ -777,7 +792,11 @@ async function send(action, extra = {}) {
 }
 function dialog(title, content) {
   $('dialog section').innerHTML =
-    '<h2 id="modal-title">' + badge(title === 'Klassement' ? 'cup' : 'balloon') + title + '</h2>' + content;
+    '<h2 id="modal-title">' +
+    badge(title === 'Klassement' ? 'cup' : title === 'Prestaties' ? 'medal' : 'balloon') +
+    title +
+    '</h2>' +
+    content;
   if (!modal.open) modal.showModal();
 }
 modal.oncancel = (e) => {
@@ -816,7 +835,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement. Log in om druppels te verdienen. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement. Log in om druppels te verdienen. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
@@ -930,6 +949,9 @@ document.addEventListener('click', (e) => {
     case 'yesterday':
       board(true);
       break;
+    case 'medals':
+      if (progress?.medals) openAlbum({ dialog, progress, api, update: updateProgress, effect });
+      break;
     case 'player':
     case 'create':
     case 'login':
@@ -960,4 +982,3 @@ setInterval(() => {
   )
     send('status');
 }, 60000);
-

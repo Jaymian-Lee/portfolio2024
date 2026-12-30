@@ -1,4 +1,5 @@
 'use strict';
+const { album, record, collect } = require('./medals');
 const catalog = require('./catalog');
 const { kvPipeline, polderhopSave } = require('../kv');
 const playerId = (user) => (user.account ? 'a' + user.account : 'g' + user.device);
@@ -105,14 +106,23 @@ async function prepare(user, day, landing, order) {
   }
   const first = canEarn && landing?.daily ? Number(data.at(-1)) === 0 : undefined;
   const reward = landing ? land(p, day, landing.score, landing.daily, first, canEarn) : undefined;
-  const error = order ? wear(p, order.item, order.buy === true) : undefined;
+  const advances = reward?.earned ? record(p, day, landing) : [];
+  let error, payout;
+  if (order?.action === 'collect') {
+    if (!canEarn) error = 'Log in om je druppels te claimen.';
+    else ({ error, payout } = collect(p, order.medal));
+  } else if (order) error = wear(p, order.item, order.buy === true);
   const days = Object.values(p.days);
   const next = JSON.stringify(p);
   const changed = other || (next !== before && (before || landing || (order && !error)));
   return {
     reward,
+    payout,
+    advances,
     progress: {
       canEarn,
+      medals: canEarn ? album(p) : undefined,
+      lastMedal: canEarn ? p.lastMedal : undefined,
       coins: p.coins,
       flights: p.flights,
       available: catalog.filter((i) => i.cost && i.cost <= p.coins && !owns(i, p)).length,
@@ -140,8 +150,8 @@ async function prepare(user, day, landing, order) {
 }
 async function inventory(user, day, order) {
   for (let attempt = 0; attempt < 5; attempt++) {
-    const { progress, write, error } = await prepare(user, day, null, order);
-    if (!write || (await polderhopSave(write))) return { progress, error };
+    const { progress, write, error, payout } = await prepare(user, day, null, order);
+    if (!write || (await polderhopSave(write))) return { progress, error, payout };
   }
   throw Error('Concurrent shop update');
 }

@@ -1,0 +1,247 @@
+import { drop, drops } from './shop.js';
+import { paintPilot } from './pilot.js';
+
+// A pixel motif, ribbon colour and description for each mark in the flight book.
+const marks = {
+  takeoff: ['Los van de grond', 'Maak je eerste vlucht af.', 0, 'balloon'],
+  sunrise: ['Ochtendgloren', 'Voltooi een dagvlucht.', 1, 'sun'],
+  seven: ['Zevenklapper', 'Geef 7 goede antwoorden in één vlucht.', 2, '7'],
+  spark: ['Sterrenvanger', 'Geef een legendarisch antwoord.', 3, 'star'],
+  wind: ['Wind in de rug', 'Scoor 350 punten in één vlucht.', 2, 'plane'],
+  trainer: ['Proefpiloot', 'Maak 5 oefenvluchten met punten.', 0, 'book'],
+  comet: [
+    'Vurige reeks',
+    'Geef 3 keer op rij een zeldzaam of legendarisch antwoord in één vlucht.',
+    1,
+    'bolt',
+  ],
+  tulips: ['Tulpenroute', 'Voltooi 3 dagen op rij de dagvlucht.', 0, 'tulip'],
+  cloud: ['Boven de wolken', 'Scoor 500 punten in één vlucht.', 3, 'cloud'],
+  islands: ['Eilandhopper', 'Voltooi 10 dagvluchten.', 2, 'waves'],
+  stars: ['Sterrenhemel', 'Verzamel 25 legendarische antwoorden.', 3, 'sparkle'],
+  orbit: ['In een baan', 'Maak 25 vluchten af.', 2, 'planet'],
+  crown: ['Kroon van de polder', 'Scoor 700 punten in één vlucht.', 1, 'crown'],
+  week: ['Weekvlieger', 'Voltooi 7 dagen op rij de dagvlucht.', 3, 'moon'],
+  miles: ['Luchtkilometers', 'Verzamel 20.000 punten.', 1, 'cup'],
+  century: ['Polderlegende', 'Maak 100 vluchten af.', 0, 'heart'],
+};
+const shapes = {
+  star: 'M7 0h2v3h1v2h5v2h-1v1h-1v1h-2v2h1v4h-2v-1H9v-1H7v1H6v1H4v-4h1V9H3V8H2V7H1V5h5V3h1z',
+  sun: 'M7 0h2v3H7zM7 13h2v3H7zM0 7h3v2H0zM13 7h3v2h-3zM2 2h2v2H2zM12 12h2v2h-2zM12 2h2v2h-2zM2 12h2v2H2zM6 4h4v1h1v1h1v4h-1v1h-1v1H6v-1H5v-1H4V6h1V5h1z',
+  7: 'M3 2h10v4h-2v3H9v5H6V8h2V5H3z',
+  bolt: 'M8 0h5v2h-2v2H9v2h5v2h-2v2h-2v2H8v2H6v2H4v-4h1V9H2V7h2V5h1V3h2V1h1z',
+  cloud: 'M1 8h2V6h2V4h5v2h2v2h2v1h1v3H1z',
+  waves: 'M0 6h2V4h4v2h4V4h4v2h2v2h-3V6h-2v2H5V6H3v2H0zM0 11h2V9h4v2h4V9h4v2h2v2h-3v-2h-2v2H5v-2H3v2H0z',
+  sparkle: 'M5 0h2v4h2v1h3v2H9v1H7v4H5V8H3V7H0V5h3V4h2zM12 9h1v2h2v1h-2v3h-1v-3h-2v-1h2zM13 1h2v2h-2z',
+  planet: 'M0 11h2V9h1V5h2V3h6v1h2v1h2V3h1v4h-2v1h-2v1h-2v1H8v1H6v1H4v1H0zM7 13h2v-1h2v-1h2v1h-1v1h-2v1H7z',
+  crown: 'M1 3h2v2h2v2h1V4h1V2h2v2h1v3h1V5h2V3h2v6h-1v2H2V9H1zM2 12h12v2H2z',
+  moon: 'M6 1h4v1H8v2H6v5h2v2h5v-1h2v2h-2v2h-3v1H5v-1H3v-2H2v-2H1V6h1V4h2V2h2zM12 2h1v2h2v1h-2v2h-1V5h-2V4h2z',
+  heart: 'M1 4h2V2h4v2h2V2h4v2h2v5h-2v2h-2v2H9v2H7v-2H5v-2H3V9H1z',
+};
+function icon(key) {
+  return `<svg viewBox="0 0 16 16" aria-hidden="true">${shapes[key] ? `<path fill="currentColor" d="${shapes[key]}"/>` : `<use href="badges.svg#${key}"/>`}</svg>`;
+}
+const ready = (m) => m.value === m.goal && !m.claimed;
+const ratio = (m) => m.value / m.goal;
+const sum = (ms) => ms.filter(ready).reduce((n, m) => n + m.amount, 0);
+const completed = (ms) => ms.filter((m) => m.value === m.goal).length;
+const fmt = (n) => n.toLocaleString('nl-NL');
+function medal(m) {
+  const [title, , color, key] = marks[m.id];
+  return `<span title="${title}" class="patch hue${color} ${ready(m) ? 'shiny' : m.claimed ? 'won' : 'locked'}"><i>${icon(key)}</i></span>`;
+}
+function meter(value, goal) {
+  return `<span class="starbar"><i style="--pct:${(100 * value) / goal}%"></i></span>`;
+}
+export function portrait(p, ticket = false) {
+  const recent = p?.medals?.find((m) => m.id === p.lastMedal);
+  if (!p?.medals) return ticket ? '<img src="balloon.webp" alt="">' : '<img src="frog.svg" alt="">';
+  return `<span class="portrait-frame"><canvas width="${ticket ? 64 : 42}" height="${ticket ? 80 : 28}" aria-label="Je profielfoto"></canvas>${recent ? medal(recent) : ''}</span>`;
+}
+export function flag(p) {
+  const n = p?.medals?.filter(ready).length;
+  return n ? `<b class="flag" aria-label="${n} beloningen klaar">${icon('star')}${n}</b>` : '';
+}
+export function albumLink(p) {
+  const ms = p?.medals;
+  if (!ms) return '';
+  const n = completed(ms),
+    amount = sum(ms);
+  const preview = [...ms].sort((a, b) => ratio(b) - ratio(a)).slice(0, 4);
+  return `<button class="album-link" data-action="medals">
+ <span class="patches">${preview.map(medal).join('')}</span>
+ <span>Prestaties · ${n}/${ms.length}${meter(n, ms.length)}
+ <small>${amount ? 'Claim ' + drops(amount) : 'Bekijk je medailles'} ›</small></span></button>`;
+}
+export function arrivalCard(p, advances = []) {
+  if (!p?.medals) return '';
+  const ms = p.medals,
+    available = ms.filter(ready);
+  const fresh = available.filter((m) => advances.includes(m.id));
+  const next = ms
+    .filter((m) => m.value < m.goal)
+    .sort(
+      (a, b) => Number(advances.includes(b.id)) - Number(advances.includes(a.id)) || ratio(b) - ratio(a),
+    )[0];
+  const m = fresh.at(-1) || available[0] || next;
+  const title =
+    fresh.length > 1 ? fresh.length + ' nieuwe medailles' : m ? marks[m.id][0] : 'Alle medailles binnen!';
+  const text = available.length
+    ? 'Claim ' + drops(sum(ms)) + ' ›'
+    : m
+      ? fmt(m.value) + ' / ' + fmt(m.goal) + ' · Prestaties ›'
+      : 'Bekijk je prestaties ›';
+  return `<button class="pilot-awards ${available.length ? 'ripe' : ''}" data-action="medals">
+ ${portrait(p)}
+ <span class="medal-label"><small>${fresh.length ? 'Vrijgespeeld!' : 'Mijn vliegpas'}</small>${title}${next && !available.length ? meter(m.value, m.goal) : ''}<em>${text}</em></span>
+ ${medal(m || ms.at(-1))}</button>`;
+}
+const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function particles(host, from, to, isDrop, n, hit) {
+  if (reduce() || !from || !to || !to.animate) return;
+  const a = from.getBoundingClientRect(),
+    b = to.getBoundingClientRect();
+  const x = a.x + a.width / 2,
+    y = a.y + a.height / 2,
+    dx = b.x + b.width / 2 - x,
+    dy = b.y + b.height / 2 - y;
+  const count = Math.min(6, n);
+  for (let i = 0; i < count; i++) {
+    const bit = document.createElement('span');
+    bit.className = 'prize-fx';
+    bit.setAttribute('aria-hidden', 'true');
+    bit.innerHTML = isDrop ? drop : icon('star');
+    bit.style.left = x + 'px';
+    bit.style.top = y + 'px';
+    host.append(bit);
+    const bend = (isDrop ? -1 : 1) * (54 + 13 * i);
+    const flight = bit.animate(
+      Array.from({ length: 31 }, (_, j) => {
+        const t = j / 30,
+          arc = 4 * t * (1 - t);
+        return {
+          transform: `translate(${dx * t + bend * arc}px,${dy * t - arc * (isDrop ? Math.min(18, Math.abs(dy) * 0.22) : 40 + 5 * i)}px) rotate(${isDrop ? 0 : 360 * t}deg) scale(${0.55 + arc * 0.8})`,
+          opacity: Math.min(1, t * 9),
+        };
+      }),
+      { duration: 780, delay: 140 * i + 85, easing: 'ease-in-out', fill: 'both' },
+    );
+    flight.onfinish = () => {
+      bit.remove();
+      if (!to.isConnected || !to.getClientRects().length) return;
+      to.animate([{ scale: '1' }, { scale: '1.28', filter: 'brightness(1.7)' }, { scale: '1' }], {
+        duration: 340,
+      });
+      if (i === count - 1) hit();
+    };
+  }
+}
+export function animatePilot(p, advances, effect) {
+  const portraits = document.querySelectorAll('.portrait-frame canvas');
+  if (!portraits.length || !p) return;
+  const source = document.createElement('canvas');
+  source.width = 64;
+  source.height = 80;
+  paintPilot(source.getContext('2d'), 0.3, 'idle', 0, 0, p.equipped);
+  for (const face of portraits) {
+    const ctx = face.getContext('2d');
+    ctx.clearRect(0, 0, face.width, face.height);
+    if (face.width === 64) ctx.drawImage(source, 0, 0);
+    else ctx.drawImage(source, 11, 40, 42, 28, 0, 0, 42, 28);
+  }
+  const canvas = document.querySelector('.pilot-awards canvas');
+  if (!canvas || !advances?.length) return;
+  const unlocked = p.medals.filter((m) => ready(m) && advances.includes(m.id));
+  particles(
+    document.body,
+    document.querySelector('.total small'),
+    canvas,
+    false,
+    unlocked.length || 1,
+    () => {
+      if (unlocked.length) effect('jump');
+    },
+  );
+}
+
+function row(m) {
+  const [title, subtitle] = marks[m.id];
+  const action = ready(m)
+    ? `<button class="primary" data-medal="${m.id}" aria-label="Claim ${drops(m.amount)} voor ${title}">Claim<br>+${m.amount} ${drop}</button>`
+    : m.claimed
+      ? '<b>✓ Binnen</b>'
+      : `<b>+${m.amount} ${drop}</b>`;
+  return `<article class="award-row ${ready(m) ? 'lit' : ''}">${medal(m)}
+ <div><h3>${title}</h3><p>${subtitle}</p>
+ <div class="fraction">${meter(m.value, m.goal)}${m.id === 'week' || m.id === 'tulips' ? 'Beste ' : ''}${fmt(m.value)} / ${fmt(m.goal)}</div></div>${action}</article>`;
+}
+export function openAlbum({ dialog, progress, api, update, effect }) {
+  dialog(
+    'Prestaties',
+    `<div id="album">
+ <div class="vault">${drop}<span></span></div>
+ <div class="shelf"></div>
+ <div class="award-list" tabindex="0" aria-label="Medailles"></div>
+ <div class="album-actions"><button data-action="player">‹ Vliegpas</button><button data-action="shop">Winkel ›</button></div></div>`,
+  );
+  const root = document.querySelector('#album'),
+    host = root.closest('dialog'),
+    find = (s) => root.querySelector(s);
+  host.scrollTop = 0;
+  const list = find('.award-list');
+  function render(p, message) {
+    const ms = p.medals,
+      amount = sum(ms);
+    find('.vault span').textContent = fmt(p.coins);
+    const n = completed(ms);
+    find('.shelf').innerHTML = `<div><h3>${n} van ${ms.length} behaald</h3>${meter(n, ms.length)}</div>
+ ${amount ? `<button class="primary" data-medal="all">Claim alles · ${amount} ${drop}</button>` : '<span class="shelf-star">' + icon('star') + '</span>'}
+ <p role="status"></p>`;
+    find('[role=status]').textContent =
+      message ||
+      (amount ? 'Je beloningen liggen klaar!' : 'Dagvluchten en oefenvluchten met punten tellen mee.');
+    const upcoming = ms.filter((m) => m.value < m.goal).sort((a, b) => ratio(b) - ratio(a));
+    list.innerHTML = [
+      ['Te claimen', ms.filter(ready)],
+      ['Op weg', upcoming],
+      ['Verzameld', ms.filter((m) => m.claimed)],
+    ]
+      .map(([label, group]) =>
+        group.length ? `<h4>${label} · ${group.length}</h4>${group.map(row).join('')}` : '',
+      )
+      .join('');
+  }
+  render(progress);
+  (find('[data-medal]') || list).focus({ preventScroll: true });
+  let pending = false;
+  root.onclick = async (e) => {
+    const button = e.target.closest('[data-medal]');
+    if (!button || pending) return;
+    pending = true;
+    const buttons = root.querySelectorAll('button');
+    buttons.forEach((b) => (b.disabled = true));
+    find('[role=status]').textContent = 'Druppels ophalen…';
+    try {
+      const reply = await api('collect', { medal: button.dataset.medal });
+      if (!reply.progress?.canEarn) {
+        location.reload();
+        return;
+      }
+      update(reply.progress);
+      if (!root.isConnected || !host.open) return;
+      const payout = reply.payout;
+      if (payout) {
+        particles(host, button, find('.vault'), true, payout, () => effect('jump'));
+        effect();
+      }
+      render(reply.progress, reply.error || 'Binnen! +' + drops(payout) + ' voor de winkel.');
+      list.scrollTop = 0;
+      (find('[data-medal]') || list).focus({ preventScroll: true });
+    } catch (err) {
+      find('[role=status]').textContent = err.message;
+    } finally {
+      pending = false;
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  };
+}

@@ -86,6 +86,7 @@ async function dailyPlayer(prefix, user, action) {
 }
 async function run(user, body, now) {
   let day = dayKey(now);
+  if (body.action === 'collect') return inventory(user, day, body);
   if (body.action === 'shop' || body.action === 'wear') {
     const s = await inventory(user, day, body.action === 'wear' ? body : null);
     return { ...s, catalog };
@@ -124,7 +125,9 @@ async function run(user, body, now) {
       view.phase === 'finish' &&
       !g.reward &&
       (changed || (mode === 'daily' && (!g.owner || g.owner === user.account)));
-    const purse = landing ? await prepare(user, day, { daily: mode === 'daily', score: g.score }) : null;
+    const purse = landing
+      ? await prepare(user, day, { daily: mode === 'daily', score: g.score, history: g.history })
+      : null;
     if (landing) g.reward = purse.reward;
     if (
       (changed || claim || landing) &&
@@ -137,8 +140,10 @@ async function run(user, body, now) {
       ))
     )
       continue;
-    if (purse) view.progress = purse.progress;
-    else if (body.action === 'status' || body.action === 'start' || view.phase === 'finish')
+    if (purse) {
+      view.progress = purse.progress;
+      view.advances = purse.advances;
+    } else if (body.action === 'status' || body.action === 'start' || view.phase === 'finish')
       view.progress = (await inventory(user, day)).progress;
     const signedIn = Boolean(user.account);
     view.profile = {
@@ -191,9 +196,18 @@ module.exports = async function polderhop(req, res) {
   hits.set(bucket, (hits.get(bucket) || 0) + 1);
   if (hits.get(bucket) > (auth ? 40 : 240)) return res.status(429).json({ error: 'rate' });
   if (
-    !['status', 'board', 'start', 'next', 'answer', 'complete', 'shop', 'wear', ...authActions].includes(
-      body?.action,
-    ) ||
+    ![
+      'status',
+      'board',
+      'start',
+      'next',
+      'answer',
+      'complete',
+      'shop',
+      'wear',
+      'collect',
+      ...authActions,
+    ].includes(body?.action) ||
     JSON.stringify(body).length > (body.action === 'verify' ? 32768 : 1024)
   )
     return res.status(400).json({ error: 'action' });
