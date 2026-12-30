@@ -1775,3 +1775,20 @@ dialog:has(.passport) {
 .legacy-passkey { font-size: 13px; color: var(--muted); }
 .legacy-passkey summary { color: var(--muted); cursor: pointer; }
 .legacy-passkey button { width: 100%; font-size: 17px; margin-top: 8px; }
+.google-login {
+  min-height:40px;
+  min-width:0;
+  display:grid;
+  justify-items:center;
+  align-items:center;
+  color:var(--muted);
+  color-scheme:light;
+}
+.google-login iframe { max-width:100% }
+.privacy-link {
+  color:var(--muted);
+  font-size:12px;
+  justify-self:center;
+  text-underline-offset:3px;
+}
+.privacy-link:hover { color:var(--cream) }

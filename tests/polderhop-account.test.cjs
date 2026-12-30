@@ -6,6 +6,18 @@ const account = require('../backend/polderhop/account');
 const { randomUUID } = require('node:crypto');
 
 test('Polderhop account signup, two browser sessions, refresh, logout and denied cross-origin', async t => {
+  const records = new Map();
+  t.mock.method(require('../backend/kv'), 'kvCommand', async ([op,key,val,flag])=>{
+    if(op==='SET'){
+      if(flag==='NX' && records.has(key))return null;
+      records.set(key,val);return 'OK';
+    }
+    const value=records.get(key);
+    if(op==='GETDEL')records.delete(key);
+    return value;
+  });
+  const googleUser={id:randomUUID(),email:'pilot@example.org',user_metadata:{full_name:'Private Name'},identities:[{provider:'google'}]};
+  let expectedNonce;
   const identities = new Map(), sessions = new Map(), tokens = new Map();
   function issue(user) {
     const access_token = randomUUID(), refresh_token = randomUUID();
@@ -24,6 +36,13 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
       const u = { id: randomUUID(), email: body.email, user_metadata: body.data };
       identities.set(body.email, { user: u, password: body.password });
       return reply(200, issue(u));
+    }
+    if(req.url==='/token?grant_type=id_token'){
+      if(body.provider!=='google'||require('node:crypto').createHash('sha256').update(body.nonce).digest('hex')!==expectedNonce)
+        return reply(400,{});
+      if(body.id_token==='new.google.token')return reply(200,issue(googleUser));
+      if(body.id_token==='old.google.token')return reply(200,issue({...identities.get('polderhop@example.com').user,identities:[{provider:'google'},{provider:'email'}]}));
+      return reply(400,{});
     }
     if (req.url === '/token?grant_type=password') {
       const match = identities.get(body.email);
@@ -93,4 +112,44 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
   assert.deepEqual(logout.res.body,{user:null});
   assert.ok(logout.res.headers['Set-Cookie'].every(c=>c.includes('Max-Age=0')));
   assert.equal((await call({action:'status'},jar(b.res))).res.body.user.username,'Piloot_27');
+
+  await t.test('Google login binds a single-use nonce, keeps names private and rejects invalid grants',async()=>{
+    const start=(await call({action:'googleStart'})).res;
+    expectedNonce=start.body.nonce;
+    assert.ok(!jar(start).includes(expectedNonce));
+    const data={action:'google',credential:'new.google.token'};
+    assert.equal((await call(data)).res.code,400);
+    assert.equal((await call(data,jar(start),{origin:'https://example.net'})).res.code,403);
+    const ok=(await call(data,jar(start))).res;
+    assert.equal(ok.code,200);
+    assert.equal(ok.body.user.username,null);
+    assert.doesNotMatch(JSON.stringify(ok.body),/Private Name|token/);
+    const identity=await account.resolveSession({headers:{cookie:jar(ok)}},resMock());
+    assert.equal(identity.user.id,googleUser.id);
+    assert.equal((await call({action:'pilotName',username:'Sky Rider'},jar(ok))).res.code,200);
+    assert.equal((await call({action:'pilotName',username:'Overwrite'},jar(ok))).res.code,409);
+    assert.equal((await call(data,jar(start))).res.code,400);
+    const other=(await call({action:'googleStart'})).res;
+    assert.equal((await call(data,jar(other))).res.code,400);
+  });
+  await t.test('Existing auto-confirmed email needs both Google and matching password once',async()=>{
+    const begin=async()=>{
+      const start=(await call({action:'googleStart'})).res;
+      expectedNonce=start.body.nonce;
+      return (await call({action:'google',credential:'old.google.token'},jar(start))).res;
+    };
+    const pending=await begin();
+    assert.equal(pending.body.confirmPassword,true);
+    assert.doesNotMatch(jar(pending),/ph_access=/);
+    const approve={action:'googleLink',email:input.email,password:input.password};
+    assert.equal((await call({...approve,email:'other@example.com'},jar(pending))).res.code,400);
+    assert.equal((await call(approve,jar(pending))).res.code,400);
+    const challenge=await begin();
+    assert.equal((await call({...approve,password:'wrong'},jar(challenge))).res.code,400);
+    const approved=(await call(approve,jar(challenge))).res;
+    assert.equal(approved.body.user.username,input.username);
+    const again=await begin();
+    assert.equal(again.body.user.username,input.username);
+    assert.equal((await account.resolveSession({headers:{cookie:jar(again)}},resMock())).user.id,aIdentity.user.id);
+  });
 });

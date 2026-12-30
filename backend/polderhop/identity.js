@@ -108,12 +108,14 @@ async function identity(req, res) {
     const session = await passwordAuth.resolveSession(req, res);
     if (!session) throw Object.assign(Error('session expired'), { status: 401 });
     const account = passwordAuth.playerId(session.user.id);
-    // The verified Supabase identity supplies only the public display name.
+    // Never use Google's full name, picture or email as a public leaderboard identity.
+    const chosen = session.user.username || await kvCommand(['GET', 'polderhop:pilotname:' + account]);
+    const name = chosen || guestName(account, 'pilot');
     const raw = await kvCommand(['GET', profileKey(account)]);
-    if (!raw || JSON.parse(raw).name !== session.user.username) {
-      await kvCommand(['SET', profileKey(account), JSON.stringify({name: session.user.username, provider:'supabase'})]);
+    if (!raw || JSON.parse(raw).name !== name) {
+      await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'})]);
     }
-    return { device, account, name: session.user.username, provider: 'supabase' };
+    return { device, account, name, provider: 'supabase', chooseName: !chosen };
   }
   const token = cookie(req, 'ph_session');
   if (!token) return { device };

@@ -1,6 +1,11 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
+const kv = require('../kv');
+const GOOGLE_ID = '1019860710898-6883m2t8e61mf29pc6co5goqktbeotd9.apps.googleusercontent.com';
+const CHALLENGE = 'ph_google', LINK = 'ph_google_link';
+const googleKey = (kind, token) => 'polderhop:google:' + kind + ':' + digest(token);
+const random = () => randomBytes(32).toString('hex');
 const YEAR = 365 * 86400;
 const ACCESS = 'ph_access', REFRESH = 'ph_refresh';
 const tokenPattern = /^[A-Za-z0-9._~+\/-]{8,4096}$/;
@@ -14,7 +19,7 @@ function cookies(req) {
   for (const part of String(req.headers.cookie || '').split(';')) {
     const [key, ...rest] = part.trim().split('=');
     const value = rest.join('=');
-    if ((key === ACCESS || key === REFRESH) && tokenPattern.test(value)) values[key] = value;
+    if ([ACCESS, REFRESH, CHALLENGE, LINK].includes(key) && tokenPattern.test(value)) values[key] = value;
   }
   return values;
 }
@@ -31,6 +36,8 @@ function appendCookie(res, name, value, age) {
 function clearSession(res) {
   appendCookie(res, ACCESS, '', 0);
   appendCookie(res, REFRESH, '', 0);
+  appendCookie(res, CHALLENGE, '', 0);
+  appendCookie(res, LINK, '', 0);
   appendCookie(res, 'ph', '', 0);
   appendCookie(res, 'ph_session', '', 0);
 }
@@ -42,7 +49,7 @@ function setSession(res, data) {
 function profile(u) {
   if (!uuidPattern.test(u?.id || '') || typeof u?.email !== 'string') return null;
   const name = u.user_metadata?.username;
-  return { id: u.id, username: typeof name === 'string' && usernamePattern.test(name) ? name : 'Piloot', email: u.email };
+  return { id: u.id, username: typeof name === 'string' && usernamePattern.test(name) ? name : null, email: u.email };
 }
 function publicProfile(u) {
   return u ? { username: u.username, email: u.email } : null;
@@ -117,15 +124,65 @@ function limit(key, maximum) {
   hits.set(key, row);
   return row.count <= maximum;
 }
+async function google(req, res, body) {
+  const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
+  if (!limit('google:' + digest(String(ip)), 120))
+    return res.status(429).json({error:'Even rustig aan. Probeer het later opnieuw.'});
+  if (body.action === 'googleStart') {
+    const nonce = random();
+    await kv.kvCommand(['SET', googleKey('nonce', nonce), '1', 'EX', 600]);
+    appendCookie(res, CHALLENGE, nonce, 600);
+    return res.status(200).json({ clientId: GOOGLE_ID, nonce: digest(nonce) });
+  }
+  const nonce = cookies(req)[CHALLENGE];
+  const token = body.credential;
+  if (!nonce || typeof token !== 'string' || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token) ||
+      !(await kv.kvCommand(['GETDEL',googleKey('nonce', nonce)])))
+    return res.status(400).json({error:'Je Google-aanmelding is verlopen. Kies je account opnieuw.'});
+  appendCookie(res, CHALLENGE, '', 0);
+  // Only Supabase validates the ID token, its audience and its binding to this browser.
+  const result = await auth('/token?grant_type=id_token',{provider:'google', id_token:token, nonce});
+  if (!result.ok) return res.status(result.status >= 500 ? 503 : 400).json({
+    error: 'Inloggen met Google lukt nu niet. Probeer opnieuw of gebruik je e-mailadres.'
+  });
+  const u = profile(result.data.user);
+  const identities = result.data.user?.identities;
+  if (!u || !identities?.some(i => i.provider === 'google')) throw Error('identity');
+  // Password registration is auto-confirmed. Require proof of both logins before
+  // handing out a game session for an existing password account.
+  if ((u.username || identities.some(i => i.provider === 'email')) &&
+      !(await kv.kvCommand(['GET',googleKey('linked',u.id)]))) {
+    await auth('/logout?scope=local', {}, result.data.access_token);
+    const proof = random();
+    await kv.kvCommand(['SET',googleKey('proof',proof),digest(u.id),'EX',300]);
+    appendCookie(res, LINK, proof, 300);
+    return res.status(200).json({ confirmPassword: true, email:u.email });
+  }
+  setSession(res, result.data);
+  appendCookie(res, 'ph_session', '', 0);
+  return res.status(200).json({user:publicProfile(u)});
+}
+
 async function account(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (!sameOrigin(req)) return res.status(403).json({ error: 'origin' });
   if (!enabled()) return res.status(503).json({ error: 'Accounts zijn tijdelijk niet beschikbaar.' });
   let body;
   try { body = req.body; } catch { return res.status(400).json({ error: 'Ongeldige invoer.' }); }
-  if (!body || JSON.stringify(body).length > 1600 || !['status','register','login','logout'].includes(body.action))
+  if (!body || JSON.stringify(body).length > (body.action === 'google' ? 8192 : 1600) ||
+      !['status','register','login','logout','googleStart','google','googleLink','pilotName'].includes(body.action))
     return res.status(400).json({ error: 'Ongeldige invoer.' });
   try {
+    if (body.action === 'googleStart' || body.action === 'google') return await google(req,res,body);
+    if (body.action === 'pilotName') {
+      const session = await resolveSession(req,res);
+      if (!session || session.user.username) return res.status(403).json({error:'Log opnieuw in.'});
+      const name = typeof body.username === 'string' ? body.username.trim().normalize('NFC') : '';
+      if (!usernamePattern.test(name)) return res.status(400).json({error:'Kies 2–18 tekens. Begin en eindig met een letter of cijfer.'});
+      const key = 'polderhop:pilotname:' + module.exports.playerId(session.user.id);
+      if (!await kv.kvCommand(['SET',key,name,'NX'])) return res.status(409).json({error:'Je hebt al een spelersnaam. Vernieuw de pagina.'});
+      return res.status(200).json({ok:true});
+    }
     if (body.action === 'status') {
       const existing = await resolveSession(req, res);
       if (!existing && !hasSession(req)) {
@@ -165,6 +222,15 @@ async function account(req, res) {
     }
     const u = profile(result.data.user);
     if (!u) throw Error('identity');
+    if (body.action === 'googleLink') {
+      const proof = cookies(req)[LINK];
+      appendCookie(res, LINK, '', 0);
+      if (!proof || await kv.kvCommand(['GETDEL',googleKey('proof',proof)]) !== digest(u.id)) {
+        await auth('/logout?scope=local',{},result.data.access_token);
+        return res.status(400).json({error:'Koppeling verlopen. Kies opnieuw je Google-account.'});
+      }
+      await kv.kvCommand(['SET',googleKey('linked',u.id),'1']);
+    }
     setSession(res, result.data);
     appendCookie(res, 'ph_session', '', 0);
     return res.status(200).json({ user: publicProfile(u) });

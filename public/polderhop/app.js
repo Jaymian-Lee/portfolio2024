@@ -2,6 +2,7 @@ import { flightPass, activatePass } from './flightpass.js';
 import { portrait, flag, arrivalCard, animatePilot, openAlbum } from './medals.js';
 import { store, stall, earnings, drops } from './shop.js';
 import { visit } from './chat.js';
+import { showGoogle } from './google.js';
 import { usePasskey } from './profile.js';
 import { panorama } from './sky.js';
 import { pilotAnimator } from './pilot.js';
@@ -242,6 +243,7 @@ function home() {
       ${btn('daily', label, 'primary')}
       ${btn('practice', 'Vrij oefenen', 'practice')}
     ${playerButton(daily?.profile)}
+    <a class="privacy-link" href="privacy.html">Privacy</a>
     </div></div>`;
   animatePilot(progress);
   fly({ score: 0 });
@@ -548,7 +550,7 @@ function offerProfile(s) {
   passport('finish');
 }
 
-function passport(page = 'player') {
+function passport(page = 'player', linkEmail = '') {
   const returnItem =
     modal.open &&
     ($('#shop [data-item][aria-pressed=true]')?.dataset.item || $('.passport')?.dataset.returnItem);
@@ -559,17 +561,23 @@ function passport(page = 'player') {
   const finished = s.phase === 'finish' && s.posted;
   const signed = profile.signedIn;
   const headline =
-    page === 'finish'
-      ? 'Je staat erop!'
-      : page === 'create'
-        ? 'Maak je account'
-        : page === 'login'
-          ? 'Welkom terug'
-          : page === 'remove'
-            ? 'Profiel wissen?'
-            : 'Vliegpas';
+    page === 'googleLink'
+      ? 'Koppel je vliegpas'
+      : page === 'pilotName'
+        ? 'Kies je spelersnaam'
+        : page === 'finish'
+          ? 'Je staat erop!'
+          : page === 'create'
+            ? 'Maak je account'
+            : page === 'login'
+              ? 'Welkom terug'
+              : page === 'remove'
+                ? 'Profiel wissen?'
+                : 'Vliegpas';
   const samePlayer = finished && s.posted.name === profile.name;
-  const showPass = signed && progress?.stats && page !== 'remove';
+  const showPass = signed && progress?.stats && page === 'player';
+  const withGoogle = !signed && ['login', 'create', 'player'].includes(page);
+  const googleButton = '<div class="google-login"></div>';
   const ticket = `<div class="ticket">
  ${portrait(progress, true)}
  <div><small>${signed ? 'Piloot' : 'Gast'} · ${dateLabel(s.day)}</small>
@@ -584,19 +592,36 @@ function passport(page = 'player') {
       '<p>Je spelersnaam, profiel, collectie en druppels worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
       btn('deleteProfile', 'Profiel wissen') +
       btn('player', 'Annuleren', 'primary');
+  } else if (signed && page === 'pilotName') {
+    body =
+      `<form id="signup">
+      <p>Je speelt nu als ${escapeText(profile.name)}. Je Google-naam blijft privé. Kies één keer een vaste naam voor het klassement of houd je huidige naam.</p>
+      <label for="nickname">Openbare spelersnaam</label>
+      <input id="nickname" name="username" autocomplete="nickname" minlength="2" maxlength="18" placeholder="Jouw pilotennaam" required>
+      <button class="primary" type="submit">Naam opslaan</button>
+    </form>` + link('done', 'Nu niet');
   } else if (signed) {
     body =
       (showPass
         ? flightPass(progress, escapeText(profile.name), samePlayer && s.posted.place)
         : btn('shop', 'Naar de winkel · ' + drops(progress.coins))) +
+      (profile.chooseName ? btn('pilotName', 'Kies spelersnaam') : '') +
       '<div class="pass-actions">' +
       link('logout', 'Uitloggen') +
       btn('done', 'Verder', 'primary') +
       '</div>' +
       (profile.provider === 'passkey' ? link('remove', 'Profiel wissen') : '');
+  } else if (page === 'googleLink') {
+    body =
+      `<form id="signup">
+      <p>Er bestaat al een vliegpas met dit e-mailadres. Bevestig één keer je Polderhop-wachtwoord om voortaan ook met Google in te loggen.</p>
+      <label for="account-email">E-mailadres</label><input id="account-email" name="email" type="email" readonly autocomplete="username">
+      <label for="account-password">Polderhop-wachtwoord</label><input id="account-password" name="password" type="password" autocomplete="current-password" maxlength="72" required>
+      <button class="primary" type="submit">Koppel en log in</button></form>` + link('player', 'Terug');
   } else if (page === 'create' || page === 'login') {
     const register = page === 'create';
     body =
+      googleButton +
       `<form id="signup">
       ${register ? '<label for="nickname">Gebruikersnaam</label><input id="nickname" name="username" autocomplete="nickname" minlength="2" maxlength="18" placeholder="Jouw pilotennaam" required>' : ''}
       <label for="account-email">E-mailadres</label><input id="account-email" name="email" type="email" autocomplete="username" maxlength="254" placeholder="jij@voorbeeld.nl" required>
@@ -621,6 +646,7 @@ function passport(page = 'player') {
       intro +
       ' Maak een account aan of log in om vanaf je volgende vlucht medailles en druppels te verdienen. Je collectie en saldo gaan mee.' +
       '</p>' +
+      (withGoogle ? googleButton : '') +
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
       '<details class="legacy-passkey"><summary>Al eerder een passkey gemaakt?</summary>' +
@@ -633,12 +659,14 @@ function passport(page = 'player') {
   dialog(
     headline,
     '<div class="passport">' +
-      (showPass || ['create', 'login'].includes(page) ? '' : ticket) +
+      (showPass || ['create', 'login', 'googleLink', 'pilotName'].includes(page) ? '' : ticket) +
       (page === 'finish' ? earnings(s.reward, progress) : '') +
       body +
       '<p class="alert" role="status" id="accountStatus"></p></div>',
   );
   animatePilot(progress);
+  if (withGoogle) showGoogle($('.google-login'), accountRequest, account);
+  if (page === 'googleLink') $('#account-email').value = linkEmail;
   if (showPass) activatePass(modal, progress, effect);
   if (returnItem) $('.passport').dataset.returnItem = returnItem;
   modal.scrollTop = 0;
@@ -646,13 +674,16 @@ function passport(page = 'player') {
   if (form) {
     form.onsubmit = (e) => {
       e.preventDefault();
-      account(page === 'create' ? 'register' : 'passwordLogin', Object.fromEntries(new FormData(form)));
+      account(
+        page === 'create' ? 'register' : page === 'login' ? 'passwordLogin' : page,
+        Object.fromEntries(new FormData(form)),
+      );
     };
-    form.querySelector('input')?.focus({ preventScroll: true });
+    form.querySelector('input:not([readonly])')?.focus({ preventScroll: true });
   } else $(showPass ? '.pass-switch button' : '.passport button')?.focus({ preventScroll: true });
 }
 let authenticating = false;
-async function passwordAccount(action, fields = {}) {
+async function accountRequest(action, fields = {}) {
   const r = await fetch('/api/polderhop/account', {
     method: 'POST',
     credentials: 'same-origin',
@@ -675,10 +706,16 @@ async function account(action, fields) {
   status.textContent = action === 'legacyLogin' ? 'Bevestig je passkey op je apparaat…' : 'Even geduld…';
   try {
     if (action === 'legacyLogin') await usePasskey(api);
-    else if (action === 'register' || action === 'passwordLogin') {
-      await passwordAccount(action === 'register' ? 'register' : 'login', fields);
+    else if (['google', 'googleLink', 'pilotName'].includes(action)) {
+      const result = await accountRequest(action, fields);
+      if (result.confirmPassword) {
+        passport('googleLink', result.email);
+        return;
+      }
+    } else if (action === 'register' || action === 'passwordLogin') {
+      await accountRequest(action === 'register' ? 'register' : 'login', fields);
     } else if (action === 'logout' && daily?.profile?.provider === 'supabase') {
-      await passwordAccount('logout');
+      await accountRequest('logout');
       location.reload();
       return;
     } else {
@@ -686,11 +723,13 @@ async function account(action, fields) {
       if (r.error) throw Error(r.error);
     }
     modal.close();
-    const practiceResult = returnItem && inResults && mode === 'practice';
+    const practiceResult = (returnItem || action === 'pilotName') && inResults && mode === 'practice';
     if (!practiceResult) mode = 'daily';
     await send(inResults ? 'refresh' : 'status');
     if (practiceResult && daily) daily.profile = state.profile;
     if (returnItem && state?.profile?.signedIn) await shop(null, returnItem);
+    else if (action === 'google' && daily?.profile?.chooseName) passport('pilotName');
+    else if (action === 'pilotName') passport('player');
     toast(
       action === 'logout'
         ? 'Uitgelogd.'
@@ -699,6 +738,8 @@ async function account(action, fields) {
           : 'Welkom, ' + daily.profile.name + '!',
     );
   } catch (e) {
+    if (action === 'google' && $('.google-login') && modal.open)
+      showGoogle($('.google-login'), accountRequest, account);
     status.textContent =
       e.name === 'NotAllowedError' || e.name === 'AbortError'
         ? 'Passkey geannuleerd. Je score blijft bewaard.'
@@ -841,7 +882,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement. Log in om druppels te verdienen. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement. Log in om druppels te verdienen. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Alleen je spelnaam en scores zijn openbaar. <a href="privacy.html" target="_blank" rel="noopener">Lees de privacyverklaring</a>. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
@@ -958,6 +999,7 @@ document.addEventListener('click', (e) => {
     case 'medals':
       if (progress?.medals) openAlbum({ dialog, progress, api, update: updateProgress, effect });
       break;
+    case 'pilotName':
     case 'player':
     case 'create':
     case 'login':

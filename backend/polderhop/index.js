@@ -150,6 +150,7 @@ async function run(user, body, now) {
       signedIn,
       name: user.name || guestName(user.device, day),
       ...(signedIn ? { provider: user.provider } : {}),
+      ...(user.chooseName ? {chooseName:true} : {}),
     };
     if (view.phase === 'finish') {
       view.reward = g.reward;
