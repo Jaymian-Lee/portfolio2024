@@ -367,7 +367,7 @@ export function panorama(canvas, initial) {
     }
     scenery.bank(map.height);
   }
-  let plants;
+  let plants, trim;
   const reflection = document.createElement('canvas'),
     mirror = reflection.getContext('2d');
   function resize(force = false) {
@@ -414,6 +414,11 @@ export function panorama(canvas, initial) {
     brush = plants.getContext('2d');
     brush.translate(0, -top);
     foreground();
+    trim = document.createElement('canvas');
+    trim.width = w;
+    trim.height = Math.ceil(h * 0.21);
+    brush = trim.getContext('2d');
+    scenery.garland(h * 0.1);
     brush = ctx;
     shop.layout(w, h, bank - top);
     paint(reduced.matches ? 0 : last * 0.001);
@@ -477,6 +482,7 @@ export function panorama(canvas, initial) {
       }
     }
     scenery.dust(ctx, t, top - offset);
+    ctx.drawImage(trim, 0, 0);
     for (let i = 1; i < 24; i++) {
       const x = (i * 371 + sin(t * 0.4 + i) * 6) % w,
         y = (i * 763 + top - offset + cos(t * 0.55 + i) * 7) % h;

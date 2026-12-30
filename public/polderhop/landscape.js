@@ -151,6 +151,7 @@ export function landscape(theme, w, h, { rect, line, disc, glow }) {
         const p = i / span,
           x = dir === 1 ? i : w - 1 - i;
         const v = round(y + h * (0.075 * sin(p * PI) - 0.115 * p * p));
+        if (v < -15 || v > h) continue;
         rect(x, v, 1, 1, '#31274b');
         const k = i % length,
           j = floor(i / length);
@@ -201,7 +202,6 @@ export function landscape(theme, w, h, { rect, line, disc, glow }) {
   }
   function air(t, y) {
     if (y > h * 1.7) return;
-    garland(y - 0.46 * h);
     if (has('fireworks')) fireworks(t, y);
     if (lights)
       for (let i = 0; i < 10; i++) {
@@ -212,14 +212,15 @@ export function landscape(theme, w, h, { rect, line, disc, glow }) {
           i % 3 === 0 ? 3 : 2,
         );
       }
-    if ((summer && !theme.night) || has('kites')) {
-      const x = 0.81 * w + sin(t * 0.72) * w * 0.028,
-        v = y - h * 0.28 + cos(t) * 5;
-      line(0.86 * w, y, x, v, '#fff6dba0');
+    const kites = has('kites') ? 3 : summer && !theme.night ? 1 : 0;
+    for (let k = 0; k < kites; k++) {
+      const x = [0.81, 0.215, 0.93][k] * w + sin(t * 0.72 + k) * w * 0.028,
+        v = y - h * [0.28, 0.35, 0.2][k] + cos(t + k) * 5;
+      line(x + 0.045 * w, y, x, v, '#fff6dba0');
       for (let j = -9; j <= 10; j++) {
         const a = round((1 - Math.abs(j / 10)) * 7);
         rect(x - a, v + j, a + 1, 1, j < 0 ? cream : '#e44740');
-        rect(x, v + j, a + 1, 1, j < 0 ? '#ec5154' : gold);
+        rect(x, v + j, a + 1, 1, j < 0 ? candy[k] : gold);
       }
       for (let j = 0; j < 17; j++)
         rect(x + sin(t * 3 - j * 0.35) * j * 0.35, v + 11 + j, j % 5 ? 1 : 4, 1, j % 5 ? ink : '#f24347');
@@ -280,5 +281,5 @@ export function landscape(theme, w, h, { rect, line, disc, glow }) {
     }
     ctx.globalAlpha = 1;
   }
-  return { trees, plant, bank, air, dust };
+  return { trees, plant, bank, air, dust, garland };
 }

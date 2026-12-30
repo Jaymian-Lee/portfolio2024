@@ -77,12 +77,7 @@ export function calendar(year) {
     'fireworks',
     'Gelukkig ' + year + '! Boven de dijk knalt het nieuwe vliegjaar in alle kleuren uit elkaar.',
   );
-  add(
-    '02-14',
-    'Valentijnsdag',
-    'hearts',
-    'Koos stuurt je een hartje. Er zweven er nog meer boven het dorp!',
-  );
+  add('02-14', 'Valentijnsdag', 'hearts', 'Koos stuurt je een hartje. Er zweven er nog meer boven het dorp!');
   add(
     -49,
     'Carnaval',
@@ -204,10 +199,12 @@ export function scenery(day) {
     accent: orange ? '#ffae46' : night ? '#ffe095' : base.accent,
     shade: orange ? '#d94b22' : night ? '#db7654' : base.shade,
     sky: effects.includes('dawn')
-      ? ['#40466c','#976f92','#fea282','#ffd8a4','#fff4d8']
+      ? ['#40466c', '#976f92', '#fea282', '#ffd8a4', '#fff4d8']
       : effects.includes('meteors')
-        ? ['#121831','#131f40','#202e64','#434682','#9f6b9b']
-        : night ? ['#172044', '#24326b', '#384585', '#866eab', '#ffc495'] : base.sky,
+        ? ['#121831', '#131f40', '#202e64', '#434682', '#9f6b9b']
+        : night
+          ? ['#172044', '#24326b', '#384585', '#866eab', '#ffc495']
+          : base.sky,
     water: night ? ['#916389', '#504980', '#263661', '#101c39'] : base.water,
     key: season + '-' + effects.join('-'),
   };
