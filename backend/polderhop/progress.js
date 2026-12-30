@@ -74,7 +74,7 @@ function wear(p, id, buy) {
   if (!item) return 'Dit artikel bestaat niet.';
   if (!owns(item, p)) {
     if (item.flights) return 'Maak eerst ' + item.flights + ' vluchten af.';
-    if (!buy || p.coins < item.cost) return 'Je hebt nog niet genoeg muntjes.';
+    if (!buy || p.coins < item.cost) return 'Je hebt nog niet genoeg druppels.';
     p.coins -= item.cost;
     p.bought.push(id);
   }

@@ -11,7 +11,7 @@ const sets = {
     ['shroom', 'Vliegenzwam', 0, 'Een gestippelde hoed met dwarrelende sporen.', 12],
     ['aurora', 'Poollicht', 135, 'Groene en lila lichtgolven dansen over de stof.'],
     ['cosmos', 'Kosmos', 210, 'Een sterrenstelsel met een eigen maan en vallende sterren.'],
-    ['gold', 'Gouden eeuw', 300, 'Van massief goud. Laat het muntjes regenen!'],
+    ['gold', 'Gouden eeuw', 300, 'Van massief goud. Laat het goud regenen!'],
     ['phoenix', 'Vuurvogel', 0, 'Vlammen slaan uit de vleugels bij zeldzame vondsten.', 40],
   ],
   pilot: [

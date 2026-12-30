@@ -1,0 +1,252 @@
+import { merchant } from './pim.js';
+import { drop, drops } from './shop.js';
+
+// Draw each line once before reshuffling. Store only line indices, never names or scores.
+const bags = new Map();
+export function pick(key, lines) {
+  const id = 'phPim.' + key;
+  let bag = bags.get(key);
+  if (!bag) {
+    try {
+      bag = JSON.parse(localStorage.getItem(id));
+    } catch {}
+  }
+  if (!Array.isArray(bag?.left) || bag.size !== lines.length) bag = { left: [], size: lines.length };
+  if (!bag.left.length) {
+    const left = lines.map((_, i) => i);
+    for (let i = left.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [left[i], left[j]] = [left[j], left[i]];
+    }
+    if (left.length > 1 && left.at(-1) === bag.last)
+      [left[0], left[left.length - 1]] = [left.at(-1), left[0]];
+    bag.left = left;
+  }
+  bag.last = bag.left.pop();
+  bags.set(key, bag);
+  try {
+    localStorage.setItem(id, JSON.stringify(bag));
+  } catch {}
+  return lines[bag.last] || lines[0];
+}
+function hello(name, p, state) {
+  const hour = Number(
+    new Intl.DateTimeFormat('nl-NL', {
+      timeZone: 'Europe/Amsterdam',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(new Date()),
+  );
+  const time =
+    hour < 6 ? 'Nachtvlucht' : hour < 12 ? 'Goedemorgen' : hour < 18 ? 'Goedemiddag' : 'Goedenavond';
+  const opener = pick('hello', [
+    'Ahoy, ' + name + '!',
+    time + ', ' + name + '!',
+    'Ha ' + name + ', spring aan boord!',
+    'Hé ' + name + ', pas op voor de natte plank!',
+    'Kijk nou, daar heb je ' + name + '!',
+    'Psst, ' + name + '! Hier onder de plu!',
+    'Welkom aan dek, ' + name + '!',
+    'Hé ' + name + '! Pak een krukje.',
+  ]);
+  const latest = state?.phase === 'finish' ? state : null;
+  const last = latest?.reward;
+  const outfit = p.equipped;
+  let line;
+  if (p.weekly)
+    line = 'Weekkampioen! Ik heb ' + drops(p.weekly) + ' voor je opzijgezet. Mijn hele plu zat vol!';
+  else if (last?.gift && p.flights === state.progress?.flights)
+    line = pick('gift', [
+      'Ik heb een pakje voor je. Er staat “' + last.gift + '” op. Zullen we het openmaken?',
+      'Je cadeau ligt klaar! Met ' + p.flights + ' vluchten heb je ' + last.gift + ' verdiend.',
+    ]);
+  else if (last?.earned)
+    line = pick('flight', [
+      'Ik zag je op ' +
+        (latest.score * 10).toLocaleString('nl-NL') +
+        ' meter! Vanaf hier leek je mandje wel een stroopwafel.',
+      'Je laatste vlucht leverde ' + drops(last.earned) + ' op. Ik heb ze zelf geteld. Twee keer.',
+      'Met ' + latest.score + ' punten heb je de meeuwen wel even stil gekregen.',
+      last.bonus
+        ? 'Bij de landing op één! Die 10 extra druppels heb je dik verdiend.'
+        : 'Zullen we iets moois uitzoeken voor vlucht nummer ' + (p.flights + 1) + '?',
+    ]);
+  else if (!p.flights)
+    line = pick('first', [
+      'Ik ben Pim Plens. Ik spaar druppels en verkoop alles wat je ballon een beetje gekker maakt.',
+      'Zo te zien ben je nog droog. Na je eerste vlucht rammelen de druppels al in je potje!',
+      'Mijn eerste klant met zo’n mooie ballon vandaag. Even passen? Dat is gratis.',
+      'Je hoeft echt niet op regen te wachten. Zelfs met oefenen spaar je druppels.',
+      'Ik ben Pim. Dat eendje daar is mijn boekhouder. Hij rekent alles om naar brood.',
+      'Mooie dag voor een eerste vlucht. Ik zal de druppels voor je opvangen!',
+    ]);
+  else
+    line = pick('regular', [
+      p.coins
+        ? 'Nog steeds droog onder mijn plu. Je hebt al ' + drops(p.coins) + ' gespaard!'
+        : 'Je potje is leeg. Zin in een oefenvlucht? Eén goed antwoord en een veilige landing zijn genoeg.',
+      'Ik herken je aan je landing. Al ' + p.flights + ' keer gevlogen en nog geen deuk in mijn dak!',
+      outfit.pilot === 'king'
+        ? 'Majesteit! Zal ik uw kroon even oppoetsen?'
+        : 'De wind staat goed. De koffie ook. Zin om wat te passen?',
+      outfit.balloon === 'glass'
+        ? 'Ik zag je glazen ballon pas toen je vlak voor me hing!'
+        : 'Ik heb de plank voor je uitgelegd. De eenden vonden het ook een goed idee.',
+      p.available
+        ? 'Ik tel ' + p.available + ' dingen die je nu kunt kopen. Zal ik iets uitzoeken?'
+        : 'Ik heb de mandjes net in de was gezet. Pas op, ze glimmen nogal.',
+    ]);
+  return opener + ' ' + line;
+}
+export function visit({ dialog, profile, progress, state, shop, effect, api }) {
+  dialog(
+    'Pim Plens',
+    `<div id="visit">
+ <button class="portrait" aria-label="Geef Pim een high five" title="Geef Pim een high five"><canvas width="180" height="90"></canvas><span>Tik op Pim</span></button>
+ <div class="pim-tag">Pim Plens <span>De Luchtkraam</span><strong>${drop} ${progress.coins}</strong></div>
+ <div class="speech" role="status" aria-live="polite"></div>
+ <div class="replies">
+ <button data-chat="tip">Wat raad je aan?</button><button data-chat="why">Waarom die plu?</button>
+ <button data-chat="save">Hoe spaar ik?</button><button data-chat="dance">Doe de regendans!</button>
+ </div>
+ <button class="primary enter-shop">Bekijk de winkel ›</button>
+ </div>`,
+  );
+  const root = document.querySelector('#visit'),
+    modal = root.closest('dialog');
+  const $ = (s) => root.querySelector(s);
+  const react = merchant($('canvas'));
+  const name = profile?.name || 'piloot';
+  const enter = $('.enter-shop');
+  const gift = state?.phase === 'finish' ? state.reward?.gift : null;
+  let preview,
+    revision = 0;
+  function say(text, pose = 'hello', item) {
+    preview = item?.id;
+    $('.speech').textContent = text;
+    enter.textContent = item ? 'Bekijk ' + item.name + ' ›' : 'Bekijk de winkel ›';
+    react(pose);
+  }
+  say(hello(name, progress, state), gift ? 'gift' : 'hello');
+  modal.scrollTop = 0;
+  enter.focus({ preventScroll: true });
+  enter.onclick = () => shop(gift, preview);
+  let stock;
+  async function tip(turn) {
+    stock ??= api('shop');
+    try {
+      const { catalog, progress: p } = await stock;
+      if (!root.isConnected || !modal.open || turn !== revision) return;
+      const available = catalog
+        .filter((i) => i.cost && !p.owned.includes(i.id))
+        .sort((a, b) => a.cost - b.cost);
+      const options = available.filter((i) => i.cost <= p.coins);
+      const next = catalog.filter((i) => i.flights > p.flights).sort((a, b) => a.flights - b.flights)[0];
+      const ideas = options.map((item) => ({
+        item,
+        text:
+          'Mijn tip voor jou, ' +
+          name +
+          '? ' +
+          item.name +
+          ' voor ' +
+          drops(item.cost) +
+          '. ' +
+          item.description,
+      }));
+      if (next) {
+        const left = next.flights - p.flights;
+        ideas.push({
+          item: next,
+          text:
+            'Nog ' +
+            left +
+            (left === 1 ? ' vlucht' : ' vluchten') +
+            ' en je krijgt ' +
+            next.name +
+            ' cadeau. Wil je alvast passen?',
+        });
+      }
+      if (!options.length && available.length) {
+        const item = available[0];
+        ideas.push({
+          item,
+          text:
+            'Voor ' + item.name + ' heb je nog ' + drops(item.cost - p.coins) + ' nodig. ' + item.description,
+        });
+      }
+      if (!ideas.length) {
+        const item = pick('collection', catalog);
+        say('Je hebt alles al, ' + name + '! Ik zou vandaag voor ' + item.name + ' gaan.', 'tip', item);
+        return;
+      }
+      const idea = pick('tip', ideas);
+      say(idea.text, 'tip', idea.item);
+    } catch {
+      stock = null;
+      if (root.isConnected && turn === revision)
+        say('Mijn voorraadlijst is overboord gewaaid. Vraag het me zo nog eens.', 'wink');
+    }
+  }
+  root.addEventListener('click', (e) => {
+    const button = e.target.closest('button');
+    if (!button || button === enter) return;
+    const action = button.dataset.chat || 'wave';
+    revision++;
+    effect(action === 'dance' ? 'jump' : 'tap');
+    switch (action) {
+      case 'tip':
+        tip(revision);
+        break;
+      case 'wave':
+        say(
+          pick('wave', [
+            'Plats! Een natte high five voor ' + name + '!',
+            'High vijf! Of vier? Ik raak altijd de tel kwijt bij mijn zwemvliezen.',
+            'Kijk nou, mijn hele mouw zit onder. Nog een keer?',
+            'Dat hoorde de molenaar aan de overkant ook, ' + name + '!',
+            'Mooi gemikt! Ik dacht even dat je mijn plu wilde lenen.',
+          ]),
+          'wave',
+        );
+        break;
+      case 'dance':
+        say(
+          pick('dance', [
+            'Links, rechts, plens! Kijk, een buitje van precies drie seconden.',
+            'Ik noem dit de polderpolka. Niet te hard stampen, anders zinkt de winkel!',
+            'Eén, twee, kwak! Hé ' + name + ', jij kent de pasjes ook!',
+            'Die wolk was van mij. De volgende is van het KNMI.',
+            'En dát, ' + name + ', is waarom ik die paraplu bij me heb.',
+          ]),
+          'dance',
+        );
+        break;
+      case 'why':
+        say(
+          pick('why', [
+            'Als ik hem dichtdoe, begint het te regenen. Dat risico neem ik niet.',
+            'Ik ben een kikker, ' + name + '. Ik wil zélf kiezen wanneer ik nat word.',
+            'Mijn plu is eigenlijk een piepkleine luchtballon. Alleen de mand ontbreekt nog.',
+            'Ooit vloog er een meeuw over met een patatje oorlog. Sindsdien gaat hij nooit meer dicht.',
+            'Mijn oma zei altijd dat je zuinig moet zijn op elke druppel. Dus ik vang ze op!',
+            'Bij zon is het een parasol. Twee voor de prijs van één, dat noem ik handel.',
+          ]),
+          'wink',
+        );
+        break;
+      case 'save':
+        say(
+          pick('save', [
+            'Een dagvlucht is 10 druppels waard. Voor elke 100 punten komt er eentje bij.',
+            'Oefen een hele vlucht met minstens één goed antwoord. Dat is 4 druppels plus 1 per 200 punten.',
+            'Sta je bij de landing op plek 1? Dan krijg je meteen 10 extra druppels. Ook als je die plek deelt.',
+            'De meeste dagpunten van maandag tot en met zondag? Dan liggen er bij je volgende bezoek 50 extra druppels klaar.',
+            'Na drie vluchten krijg je de Delfts blauwe ballon cadeau. Oefenvluchten met een goed antwoord tellen mee!',
+          ]),
+          'tip',
+        );
+        break;
+    }
+  });
+}

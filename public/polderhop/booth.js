@@ -1,3 +1,4 @@
+import { umbrella, bead } from './rain.js';
 // The shop shares the canal's pixel grid and camera. Only its hit area lives in the DOM.
 const { sin, cos, round, floor, min, max } = Math;
 const ink = '#201d36',
@@ -176,6 +177,10 @@ export function shopBoat(ctx) {
       box(u + 1, 34, 9, 3, i % 2 ? '#ffc383' : '#ae3037');
       box(u + 2, 37, 7, 1, i % 2 ? '#e79659' : '#942d36');
     }
+    // Pim keeps the umbrella open, even under the awning.
+    const tip = 39 + round(sin(t * 2) * (active ? 2 : 1));
+    for (let i = 0; i < 22; i++) box(tip + i * 0.23, 31 + i, 2, 1, ink);
+    umbrella(box, tip, 29, 18);
     // Shopkeeper peeks over the counter and waves at passing pilots.
     const blink = t % 4.5 > 4.28;
     const hop = active ? round(2 + sin(t * 6) * 2) : round(sin(t * 2) * 0.75);
@@ -196,15 +201,13 @@ export function shopBoat(ctx) {
       for (let i = 0; i < 6; i++) box(62 + i, 52 - i, 3, 3, '#64933c');
       box(66 + sin(t * 10) * 2, 44, 5, 5, '#c6eb63');
     }
-    // Counter, gilded wares and tulips.
+    box(42, 51 - hop, 5, 4, ink);
+    box(43, 51 - hop, 3, 3, '#bde967');
+    // Counter, water drops and tulips.
     box(21, 55, 66, 5, ink);
     box(20, 55, 68, 2, '#ffd280');
     box(21, 57, 66, 2, oak);
-    for (let i = 0; i < 4; i++) {
-      const a = 28 + i * 4;
-      box(a, 52 - (i % 2) * 3, 5, 3 + (i % 2) * 3, '#bd531e');
-      box(a, 51 - (i % 2) * 3, 5, 2, '#ffe475');
-    }
+    for (const a of [29, 36]) bead(box, a, 47 + sin(t * 3 + a));
     for (const [a, b] of [
       [72, 55],
       [6, 61],

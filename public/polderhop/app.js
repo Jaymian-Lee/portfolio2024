@@ -1,4 +1,5 @@
-import { store, stall, earnings } from './shop.js';
+import { store, stall, earnings, drops } from './shop.js';
+import { visit } from './chat.js';
 import { usePasskey } from './profile.js';
 import { panorama } from './sky.js';
 import { pilotAnimator } from './pilot.js';
@@ -117,17 +118,16 @@ let progress;
 const react = pilotAnimator(koos, () => progress?.equipped);
 function updateProgress(p) {
   progress = p;
-  if (p.weekly) toast('Weekwinnaar! +' + p.weekly + ' muntjes voor Koos.');
-  if ($('.stall')) {
-    $('.stall').outerHTML = stall(progress);
-    ascend(0);
-  }
+  if (p.weekly) toast('Weekwinnaar! +' + p.weekly + ' druppels voor Koos.');
+  const boat = $('.stall');
+  if (boat) stall(progress, boat);
   for (const b of document.querySelectorAll('.loot')) b.outerHTML = earnings(state.reward, progress);
   react('wave', 1100);
 }
-async function shop(gift) {
+async function shop(gift, preview) {
   const version = ++boardVersion;
   dialog('De Luchtkraam', '<div id="shop">Even uitpakken…</div>');
+  modal.scrollTop = 0;
   try {
     const s = await api('shop');
     if (version !== boardVersion || !modal.open || !$('#shop')) return;
@@ -138,9 +138,11 @@ async function shop(gift) {
       effect,
       update: updateProgress,
       gift,
+      preview,
       profile: mode === 'daily' ? daily?.profile : null,
       ...s,
     });
+    $('#shop [data-slot][aria-pressed=true]')?.focus({ preventScroll: true });
   } catch (e) {
     if ($('#shop')) $('#shop').textContent = e.message;
   }
@@ -501,6 +503,7 @@ function arrive(s) {
   react('hello', 2400);
   main.innerHTML = `<button class="panorama" aria-label="Ga naar de uitslag">
     <span>${zone(s.score)}<strong>${alt(s)} · ${s.score} pt</strong></span>
+    ${s.reward?.earned ? `<b class="shower">+${drops(s.reward.earned)}${Array.from({ length: Math.min(14, s.reward.earned) }, (_, i) => `<i class="drop" style="--dx:${(i % 2 ? 1 : -1) * (52 + ((i * 61) % 138))}px;--delay:${i * 0.075}s"></i>`).join('')}</b>` : ''}
     <small>Tik om over te slaan</small>
   </button>`;
   const skip = $('.panorama');
@@ -563,12 +566,12 @@ function passport(page = 'player') {
   let body = '';
   if (page === 'remove' && profile.provider === 'passkey') {
     body =
-      '<p>Je spelersnaam, profiel, collectie en muntjes worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
+      '<p>Je spelersnaam, profiel, collectie en druppels worden verwijderd. Je scores blijven onder een gastnaam staan. Verwijder daarna ook de passkey op je apparaat.</p>' +
       btn('deleteProfile', 'Profiel wissen') +
       btn('player', 'Annuleren', 'primary');
   } else if (signed) {
     body =
-      '<p>Je collectie en muntjes horen bij je account. Je dagscore staat automatisch in het klassement.</p>' +
+      '<p>Je collectie en druppels horen bij je account. Je dagscore staat automatisch in het klassement.</p>' +
       (profile.provider === 'supabase' ? '<p>Je blijft op dit apparaat ingelogd.</p>' : '') +
       btn('done', 'Verder', 'primary') +
       btn('logout', 'Uitloggen') +
@@ -598,7 +601,7 @@ function passport(page = 'player') {
     body =
       '<p>' +
       intro +
-      ' Bij inloggen neem je ook je collectie en muntjes mee.' +
+      ' Bij inloggen neem je ook je collectie en druppels mee.' +
       '</p>' +
       btn('create', 'Registreren', 'primary') +
       btn('login', 'Inloggen') +
@@ -725,7 +728,7 @@ async function send(action, extra = {}) {
     state = s;
     if (s.progress) {
       progress = s.progress;
-      if (progress.weekly) toast('Weekwinnaar! +' + progress.weekly + ' muntjes voor Koos.');
+      if (progress.weekly) toast('Weekwinnaar! +' + progress.weekly + ' druppels voor Koos.');
     }
     if (mode === 'daily') daily = s;
     $('time').textContent = dateLabel(s.day);
@@ -803,7 +806,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je muntjes en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Oefenvluchten blijven buiten het klassement.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Je account bewaart je gebruikersnaam, e-mailadres en beveiligd gehashte wachtwoord in Supabase. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : ''),
   );
 };
@@ -827,7 +830,7 @@ async function board(yesterday = false, week = false) {
     $('#rows').innerHTML =
       '<div class="sub">' +
       (week
-        ? 'Vanaf ' + dateLabel(s.day) + ' · Som van de dagscores · 50 muntjes voor plek 1'
+        ? 'Vanaf ' + dateLabel(s.day) + ' · Som van de dagscores · 50 druppels voor plek 1'
         : dateLabel(s.day)) +
       '</div>' +
       (s.rows.length
@@ -900,7 +903,11 @@ document.addEventListener('click', (e) => {
       board();
       break;
     case 'shop':
-      shop(button.classList.contains('gift') ? state?.reward?.gift : null);
+      if (button.classList.contains('stall')) {
+        boardVersion++;
+        effect();
+        visit({ dialog, profile: daily?.profile, progress, state, shop, effect, api });
+      } else shop(button.classList.contains('gift') ? state?.reward?.gift : null);
       break;
     case 'week':
       board(false, true);

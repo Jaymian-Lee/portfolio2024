@@ -1,25 +1,54 @@
-.coin {
+.drop {
   display: inline-block;
   vertical-align: middle;
-  background: #ffc740;
-  border: 2px solid #fff293;
-  width: 16px;
-  height: 16px;
-  box-shadow:
-    inset -2px -2px #e6861a,
-    0 2px #bc5819;
   flex: none;
-  clip-path: var(--pixel);
+  width: 17px;
+  height: 20px;
+  background: linear-gradient(115deg, #c8fdff 10%, #70f0ff 36%, #2ec7ff 36% 60%, #1382dc 60%);
+  clip-path: polygon(
+    43% 0,
+    57% 0,
+    57% 12%,
+    69% 12%,
+    69% 27%,
+    81% 27%,
+    81% 40%,
+    94% 40%,
+    94% 52%,
+    100% 52%,
+    100% 80%,
+    87% 80%,
+    87% 91%,
+    73% 91%,
+    73% 100%,
+    27% 100%,
+    27% 91%,
+    13% 91%,
+    13% 80%,
+    0 80%,
+    0 52%,
+    6% 52%,
+    6% 40%,
+    19% 40%,
+    19% 27%,
+    31% 27%,
+    31% 12%,
+    43% 12%
+  );
   position: relative;
 }
-.coin:after {
+.drop:before {
   content: '';
   position: absolute;
-  inset: 2px 5px;
-  background: #ae5419;
-  box-shadow: 1px 0 #fff397;
+  left: 20%;
+  top: 44%;
+  width: 18%;
+  height: 25%;
+  background: white;
+  box-shadow:
+    2px -3px #baffff,
+    4px 6px #7cecff;
 }
-
 .stall,
 .stall:hover {
   position: absolute;
@@ -83,7 +112,7 @@
     font-size: 17px;
     bottom: calc(100% + 9px);
   }
-  .bubble .coin {
+  .bubble .drop {
     width: 14px;
     height: 14px;
   }
@@ -103,9 +132,9 @@ button.loot {
   margin: 8px 0 12px;
   min-height: 54px;
   text-align: left;
-  background: #433545;
+  background: #193c51;
   box-shadow: inset 0 -3px #291f32;
-  border: 1px solid #c08050;
+  border: 1px solid #4b9db9;
   color: var(--gold);
   font-size: 21px;
   letter-spacing: 1px;
@@ -113,7 +142,7 @@ button.loot {
   gap: 9px;
 }
 button.loot:hover {
-  background: #62403b;
+  background: #21536a;
 }
 .loot small {
   display: block;
@@ -363,7 +392,7 @@ dialog:has(#shop) #modal-title {
 .stock .worn {
   color: #82f6c6;
 }
-.stock .coin {
+.stock .drop {
   scale: 0.85;
 }
 .rules {
@@ -476,10 +505,10 @@ dialog:has(#shop) #modal-title {
   background: linear-gradient(100deg, #75422c, #56305e, #24374c);
   border-color: #ffdc84;
 }
-.loot.gift .coin {
-  animation: hopcoin 1.4s steps(6) infinite;
+.loot.gift .drop {
+  animation: hopdrop 1.4s steps(6) infinite;
 }
-@keyframes hopcoin {
+@keyframes hopdrop {
   40% {
     translate: 0 -6px;
     scale: 0.35 1;

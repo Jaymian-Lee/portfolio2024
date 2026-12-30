@@ -1,7 +1,8 @@
 import { paintPilot } from './pilot.js';
-const coin = '<i class="coin" aria-label="muntjes"></i>';
+export const drop = '<i class="drop" role="img" aria-label="druppels"></i>';
+export const drops = (n) => n + (n === 1 ? ' druppel' : ' druppels');
 const tabs = { balloon: 'Ballon', pilot: 'Koos', basket: 'Mandje' };
-export function stall(p) {
+export function stall(p, button) {
   if (!p) return '';
   const message = p.weekly
     ? '+50 · Weekwinst!'
@@ -10,7 +11,14 @@ export function stall(p) {
         ? '1 item te koop!'
         : p.available + ' items te koop!'
       : 'Pas iets leuks!';
-  return `<button data-action="shop" class="stall" aria-label="Winkel · ${p.coins} muntjes · ${message}"><span class="bubble">${coin} ${p.coins}<small>${message}</small></span></button>`;
+  const label = `Winkel · ${drops(p.coins)} · ${message}`;
+  const content = `<span class="bubble">${drop} ${p.coins}<small>${message}</small></span>`;
+  if (button) {
+    button.setAttribute('aria-label', label);
+    button.innerHTML = content;
+    return;
+  }
+  return `<button data-action="shop" class="stall" aria-label="${label}">${content}</button>`;
 }
 export function earnings(reward, p) {
   if (!p) return '';
@@ -20,7 +28,7 @@ export function earnings(reward, p) {
     : earned
       ? [extra ? '+' + extra + ' scorebonus' : '', bonus ? '+10 voor #1' : ''].filter(Boolean).join(' · ')
       : '';
-  return `<button class="loot${gift ? ' gift' : ''}" data-action="shop">${coin}<span>${earned ? '+' + earned + ' muntjes' : p.coins + ' muntjes'}<small>${note || (reward && !earned ? 'Scoor tijdens het oefenen voor muntjes' : earned ? 'Je hebt nu ' + p.coins + ' muntjes' : 'Bekijk je collectie')}</small></span><strong>Winkel ›</strong></button>`;
+  return `<button class="loot${gift ? ' gift' : ''}" data-action="shop">${drop}<span>${earned ? '+' + drops(earned) : drops(p.coins)}<small>${note || (reward && !earned ? 'Scoor tijdens het oefenen voor druppels' : earned ? 'Je hebt nu ' + drops(p.coins) : 'Bekijk je collectie')}</small></span><strong>Winkel ›</strong></button>`;
 }
 function thumbnail(canvas, item) {
   const source = document.createElement('canvas');
@@ -33,11 +41,13 @@ function thumbnail(canvas, item) {
   canvas.height = h;
   canvas.getContext('2d').drawImage(source, x, y, w, h, 0, 0, w, h);
 }
-export function store({ root, api, update, effect, catalog, progress, gift, profile }) {
+export function store({ root, api, update, effect, catalog, progress, gift, preview, profile }) {
   const $ = (s) => root.querySelector(s);
   const find = (id) => catalog.find((i) => i.id === id);
   let item =
-    catalog.find((i) => i.name === gift && progress.owned.includes(i.id)) || find(progress.equipped.balloon);
+    find(preview) ||
+    catalog.find((i) => i.name === gift && progress.owned.includes(i.id)) ||
+    find(progress.equipped.balloon);
   let slot = item.slot,
     saving = false;
   let last = -1000,
@@ -62,7 +72,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prof
    .join('')}</div>
  <div class="stock"></div></div>
  </div>
- <details class="rules"><summary>Hoe verdien ik muntjes?</summary><p>Maak een dagvlucht af voor <b>10 muntjes</b> plus 1 per 100 punten. Sta je bij het landen op plek 1? Dan krijg je meteen <b>10 extra</b>.</p><p>Oefenen levert <b>4 muntjes</b> op plus 1 per 200 punten. Geef minstens één goed antwoord. Elke geldige vlucht telt mee voor je cadeaus.</p><p>De hoogste som van de dagscores van maandag t/m zondag wint <b>50 muntjes</b>. Bij gelijkspel wint iedereen op plek 1. Na middernacht in Nederland staat de bonus bij je volgende bezoek klaar.</p><p>Je kunt alles passen. Test de reacties met × (tijd om), ✓ (goed) en ★ (legendarisch). Wat je draagt verandert je score niet.</p></details>
+ <details class="rules"><summary>Hoe verdien ik druppels?</summary><p>Maak een dagvlucht af voor <b>10 druppels</b> plus 1 per 100 punten. Sta je bij het landen op plek 1? Dan krijg je meteen <b>10 extra</b>.</p><p>Oefenen levert <b>4 druppels</b> op plus 1 per 200 punten. Geef minstens één goed antwoord. Elke geldige vlucht telt mee voor je cadeaus.</p><p>De hoogste som van de dagscores van maandag t/m zondag wint <b>50 druppels</b>. Bij gelijkspel wint iedereen op plek 1. Na middernacht in Nederland staat de bonus bij je volgende bezoek klaar.</p><p>Je kunt alles passen. Test de reacties met × (tijd om), ✓ (goed) en ★ (legendarisch). Wat je draagt verandert je score niet.</p></details>
  <div class="record"></div>${profile ? (profile.signedIn ? '<div class="saveinfo">✓ Opgeslagen bij je account</div>' : '<button class="saveinfo" data-action="player">Bewaar je collectie · Inloggen ›</button>') : ''}`;
   const ctx = $('canvas').getContext('2d');
   function draw(now) {
@@ -93,7 +103,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prof
     draw(start);
   }
   function refresh() {
-    $('.purse').innerHTML = coin + ' ' + progress.coins;
+    $('.purse').innerHTML = drop + ' ' + progress.coins;
     const next = gifts.find((i) => i.flights > progress.flights);
     $('.milestone').innerHTML =
       '<span>' +
@@ -127,7 +137,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prof
       .map((i) => {
         const equipped = i.id === progress.equipped[slot],
           owned = progress.owned.includes(i.id);
-        return `<button data-item="${i.id}" aria-pressed="${i.id === item.id}"><canvas aria-hidden="true"></canvas>${i.name}<small class="${equipped ? 'worn' : ''}">${equipped ? '✓ Aan' : owned ? 'In bezit' : i.flights ? i.flights + ' vluchten' : coin + ' ' + i.cost}</small></button>`;
+        return `<button data-item="${i.id}" aria-pressed="${i.id === item.id}"><canvas aria-hidden="true"></canvas>${i.name}<small class="${equipped ? 'worn' : ''}">${equipped ? '✓ Aan' : owned ? 'In bezit' : i.flights ? i.flights + ' vluchten' : drop + ' ' + i.cost}</small></button>`;
       })
       .join('');
     grid.querySelectorAll('button').forEach((b) => thumbnail(b.firstChild, find(b.dataset.item)));
@@ -153,8 +163,8 @@ export function store({ root, api, update, effect, catalog, progress, gift, prof
             (item.flights - progress.flights) +
             (item.flights === progress.flights + 1 ? ' vlucht' : ' vluchten')
           : diff > 0
-            ? 'Nog ' + diff + ' ' + coin
-            : 'Koop & draag · ' + item.cost + coin;
+            ? 'Nog ' + diff + ' ' + drop
+            : 'Koop & draag · ' + item.cost + drop;
     root
       .querySelectorAll('[data-item]')
       .forEach((b) => b.setAttribute('aria-pressed', b.dataset.item === item.id));
@@ -206,7 +216,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prof
   const active = $('[data-item][aria-pressed=true]');
   if (active.offsetTop + active.clientHeight > $('.stock').offsetTop + $('.stock').clientHeight)
     $('.stock').scrollTop = active.offsetTop - $('.stock').offsetTop;
-  if (gift) play('rare');
+  if (gift || preview) play('rare');
   tick(performance.now());
   root.closest('dialog').addEventListener('close', () => cancelAnimationFrame(frame), { once: true });
 }

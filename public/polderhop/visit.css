@@ -1,0 +1,288 @@
+/* Follow the cabin from the canal to Pim's counter. */
+#world:has(.stall) #land {
+  --cx: calc(var(--boat-left) + var(--boat-width) * 0.45);
+  --cy: calc(var(--boat-waterline) - var(--boat-height) * 0.43);
+  transform-origin: var(--cx) var(--cy);
+  transition: transform 0.58s cubic-bezier(0.27, 0.01, 0.23, 1);
+}
+#world:has(.stall) :is(.title, .menu, .stall, #pilot, header) {
+  transition: opacity 0.24s;
+}
+body:has(dialog[open] :is(#visit, #shop)) #world:has(.stall) #land {
+  transform: translate(min(calc(50vw - var(--cx)), calc(2.5 * var(--cx))), min(calc(40vh - var(--cy)), 0px))
+    scale(3.55);
+}
+body:has(dialog[open] :is(#visit, #shop)) #world:has(.stall) :is(.title, .menu, .stall, #pilot, header) {
+  opacity: 0;
+}
+dialog[open]:has(#visit) {
+  padding: 0;
+  width: min(94vw, 480px);
+  max-width: 96vw;
+  max-height: 96dvh;
+  border: 2px solid #6c849b;
+  background: #122036;
+  box-shadow: inset 0 0 0 3px #1f3249;
+  animation: step-aboard 0.29s 0.35s both;
+  scrollbar-width: thin;
+}
+dialog[open]:has(#visit)::backdrop {
+  background: #0b0c1bbf;
+  animation: mooring-shade 0.58s both;
+}
+@keyframes mooring-shade {
+  from {
+    background: transparent;
+  }
+}
+@keyframes step-aboard {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+dialog:has(#visit) #modal-title {
+  position: absolute;
+  height: 1px;
+  width: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  margin: 0;
+}
+dialog:has(#visit) #close {
+  z-index: 2;
+  right: 7px;
+  top: 7px;
+  background: #171c32e6;
+  color: #ffebc4;
+  min-height: 36px;
+  width: 36px;
+  box-shadow: inset 0 -3px #0e162a;
+}
+dialog:has(#visit) #close:hover {
+  background: #324361;
+}
+#visit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 0 16px 16px;
+}
+#visit .portrait {
+  display: block;
+  position: relative;
+  width: calc(100% + 32px);
+  margin: 0 -16px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: #7e3e39;
+  box-shadow: none;
+  clip-path: none;
+}
+.portrait canvas {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+.portrait span {
+  position: absolute;
+  bottom: 6%;
+  right: 2%;
+  padding: 4px 7px;
+  letter-spacing: 0.5px;
+  font-size: 15px;
+  text-transform: none;
+  color: #fceabc;
+  background: #1b1933da;
+  clip-path: var(--pixel);
+}
+.portrait:hover span,
+.portrait:focus-visible span {
+  background: #fbe39f;
+  color: #392039;
+}
+.pim-tag {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--gold);
+  font:
+    31px/1 Pixel,
+    monospace;
+}
+.pim-tag span {
+  font-size: 18px;
+  color: #acc3d6;
+}
+.pim-tag strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  font-size: 25px;
+  font-weight: 400;
+  color: #8feaef;
+}
+.speech {
+  position: relative;
+  display: grid;
+  align-content: center;
+  color: #241d35;
+  background: #ffedc7;
+  padding: 13px 15px 16px;
+  font:
+    16px/1.45 Consolas,
+    monospace;
+  min-height: 106px;
+  overflow-wrap: anywhere;
+  box-shadow: inset 0 -4px #d59868;
+}
+.speech:before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 28px;
+  border-bottom: 8px solid #ffedc7;
+  border-inline: 9px solid transparent;
+}
+.replies {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.replies button {
+  font-size: 20px;
+  letter-spacing: 0.4px;
+  padding: 6px 3px;
+  text-transform: none;
+}
+.replies button:hover,
+.replies button:focus-visible {
+  color: #96f4ff;
+  background: #1f566b;
+}
+.enter-shop {
+  min-height: 50px;
+  font-size: 23px;
+}
+@media (max-width: 480px) {
+  #visit {
+    padding: 0 10px 10px;
+    gap: 8px;
+  }
+  #visit .portrait {
+    width: calc(100% + 20px);
+    margin: 0 -10px;
+  }
+  .speech {
+    font-size: 14px;
+    min-height: 104px;
+    padding: 11px 10px 14px;
+  }
+  .pim-tag {
+    font-size: 26px;
+    gap: 7px;
+  }
+  .pim-tag span {
+    font-size: 16px;
+  }
+  .replies button {
+    font-size: 18px;
+    letter-spacing: 0;
+  }
+  .enter-shop {
+    font-size: 20px;
+    min-height: 46px;
+  }
+  .portrait span {
+    font-size: 14px;
+  }
+}
+@media (max-height: 600px) and (min-width: 650px) {
+  dialog[open]:has(#visit) {
+    width: min(94vw, 810px);
+  }
+  #visit {
+    grid-template-columns: 44% 1fr;
+    padding: 12px;
+    gap: 8px 12px;
+  }
+  #visit .portrait {
+    grid-row: 1/4;
+    align-self: center;
+    width: 100%;
+    margin: 0;
+  }
+  .pim-tag {
+    margin-right: 38px;
+    font-size: 24px;
+  }
+  .pim-tag span {
+    display: none;
+  }
+  .replies button {
+    font-size: 17px;
+    min-height: 37px;
+  }
+  .speech {
+    font-size: 14px;
+    padding: 9px 10px 12px;
+    min-height: 84px;
+  }
+  .enter-shop {
+    grid-column: 1/-1;
+    min-height: 42px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(dialog[open] :is(#visit, #shop)) #world:has(.stall) #land {
+    transform: none;
+  }
+  dialog[open]:has(#visit)::backdrop {
+    animation: none;
+  }
+}
+
+.shower {
+  position: absolute;
+  top: 23%;
+  padding: 7px 14px;
+  font-size: clamp(23px, 4vh, 36px);
+  color: #95eeff;
+  text-shadow:
+    0 3px #145497,
+    0 0 12px #3979ab;
+  font-weight: 400;
+  animation: pop 0.5s ease-out;
+}
+.shower .drop {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  animation: catch-drop 1.15s var(--delay) both;
+}
+@keyframes catch-drop {
+  0% {
+    translate: var(--dx) -22vh;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  45% {
+    translate: var(--dx) -2vh;
+  }
+  86% {
+    opacity: 1;
+  }
+  100% {
+    translate: 0 22vh;
+    opacity: 0;
+    scale: 0.5;
+  }
+}
