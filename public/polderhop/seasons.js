@@ -2,7 +2,7 @@
 // UTC dates throughout, so neither the player's timezone nor DST shifts a feast.
 const dutch = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' });
 export const localDay = (now = new Date()) => dutch.format(now);
-export const seasons = {
+const seasons = {
   winter: {
     name: 'Winter',
     accent: '#a5eaff',

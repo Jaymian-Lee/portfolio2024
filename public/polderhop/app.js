@@ -6,7 +6,7 @@ import { showGoogle } from './google.js';
 import { usePasskey } from './profile.js';
 import { panorama } from './sky.js';
 import { localDay, scenery } from './seasons.js';
-import { ribbon, tint, almanac } from './almanac.js';
+import { ribbon, tint } from './almanac.js';
 import { pilotAnimator } from './pilot.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
@@ -1085,9 +1085,6 @@ document.addEventListener('click', (e) => {
     return;
   }
   switch (button.dataset.action) {
-    case 'calendar':
-      almanac(today,dialog,decorate);
-      break;
     case 'home':
       modal.close();
       home();

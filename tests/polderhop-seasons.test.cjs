@@ -67,7 +67,7 @@ test('Dutch movable dates follow the year, including Sunday substitution and coi
   assert.deepEqual(scenery('2016-05-05').effects, ['freedom', 'kites']);
 });
 
-test('All calendar previews resolve to the correct season and include both ends of each interval', async () => {
+test('All calendar events resolve to the correct season and include both ends of each interval', async () => {
   const { calendar, scenery } = await moduleReady;
   for (let year = 2025; year <= 2050; year++) {
     const events = calendar(year);
@@ -80,5 +80,17 @@ test('All calendar previews resolve to the correct season and include both ends 
         assert.equal(current.water.length, 4);
         assert.ok(current.line);
       }
+  }
+});
+
+test('The daily theme label is informational on regular and special days', async () => {
+  const { scenery } = await moduleReady;
+  const source = readFileSync(join(__dirname, '../public/polderhop/almanac.js'));
+  const { ribbon } = await import('data:text/javascript;base64,' + source.toString('base64'));
+  for (const day of ['2026-07-12', '2026-12-30', '2026-12-31', '2027-01-01']) {
+    const theme = scenery(day);
+    const label = ribbon(theme);
+    assert.ok(label.includes(theme.name));
+    assert.doesNotMatch(label, /<(button|select|a)\b|data-action|tabindex|onclick/i);
   }
 });
