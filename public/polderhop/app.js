@@ -505,78 +505,58 @@ function details(r, i) {
   return `<details data-tier="${tier(r.points)}"><summary><span class="stop">${i + 1}</span><span class="reply"><small>${r.title}</small><strong>${escapeText(r.answer || 'Tijd om')}</strong></span>
       <span class="badge">${symbol(r.points)} ${r.label}</span><b>+${r.points}</b></summary><article></article></details>`;
 }
+function columns(items, label) {
+  items.sort((a, b) => a.points - b.points);
+  const peak = Math.max(1, items.at(-1).points);
+  return `<ol class="flight-bars" aria-label="${label}">${items.map(({ points, value, name, note, mine }) =>
+    `<li${mine ? ' class="own-bar"' : ''}>
+      <div class="bar-track"><div class="bar-fill" style="height:${points / peak * 100}%"><b>${value}</b></div></div>
+      <span>${escapeText(name)}${mine && name !== 'Jij' ? ' · jij' : ''}</span>
+      <em>${note}</em>
+    </li>`).join('')}</ol>`;
+}
+function showOwnBar(container) {
+  const bar = container.querySelector('.own-bar');
+  if (!bar) return;
+  const list = bar.parentElement;
+  if (list.scrollWidth > list.clientWidth)
+    list.scrollLeft = bar.offsetLeft - (list.clientWidth - bar.offsetWidth) / 2;
+}
 function answerDetails(s, r, i) {
-  const d = s.report.breakdown[i],
-    n = s.report.total;
-  const pct = (count) => Math.round((count * 100) / n);
-  const text = d.rows.length
-    ? d.rows.filter((x) => x.count === d.rows[0].count).map((x) => escapeText(x.name))
-    : [];
-  return (
-    '<h4>' +
-    r.title +
-    '</h4><p>' +
-    r.label +
-    ' · ' +
-    r.points +
-    ` van ${maximum()} punten</p>` +
-    (n && r.answer
-      ? '<p>Jouw antwoord · ' +
-        (n === 1
-          ? 'Jij bent de eerste speler vandaag.'
-          : d.mine + ' van de ' + n + ' spelers (' + pct(d.mine) + '%).') +
-        '</p>'
-      : '') +
-    `<p><strong>Voor ${maximum()} punten</strong> · ` +
-    escapeText(d.example) +
-    '</p>' +
-    (text.length
-      ? '<p><strong>Minst gekozen</strong> · ' +
-        text.slice(0, 3).join(', ') +
-        (text.length > 3 ? ' en ' + (text.length - 3) + ' andere' : '') +
-        ' (' +
-        d.rows[0].count +
-        '×)</p>'
-      : '') +
-    (n
-      ? '<h4>Alle antwoorden van vandaag</h4><div class="histogram">' +
-        d.rows
-          .map(
-            (x) =>
-              '<div class="line ' +
-              (x.name === r.answer ? 'mine' : '') +
-              '" style="--pct:' +
-              pct(x.count) +
-              '%"><span>' +
-              escapeText(x.name) +
-              (x.name === r.answer ? ' · jij' : '') +
-              '</span><small>' +
-              x.count +
-              '× · ' +
-              pct(x.count) +
-              '%</small><b>' +
-              x.points +
-              ' pt</b></div>',
-          )
-          .join('') +
-        (n > d.correct ? '<div class="line"><span>Tijd om</span>' + (n - d.correct) + '×</div>' : '') +
-        '</div>'
-      : '')
-  );
+  const d = s.report.breakdown[i], n = s.report.total;
+  const example = `<p class="best-example"><span>${symbol(maximum())} Voor ${maximum()} pt</span> <strong>${escapeText(d.example)}</strong></p>`;
+  if (!n) return example;
+  const rows = [...d.rows];
+  if (n > d.correct) rows.push({ name: 'Tijd om', count: n - d.correct, points: 0 });
+  const fewest = d.rows[0]?.count;
+  const rare = d.rows.filter(x => x.count === fewest);
+  // When all answers are tied the chart already shows that, without repeating every name.
+  const least = rare.length && rare.length < d.rows.length
+    ? `<p class="least-picked">Minst gekozen · ${rare.slice(0, 3).map(x => escapeText(x.name)).join(', ')}${rare.length > 3 ? ' en ' + (rare.length - 3) + ' andere' : ''} (${fewest}×)</p>`
+    : '';
+  return `${example}
+    <h4>Antwoorden vandaag <span>${n} ${n === 1 ? 'speler' : 'spelers'}</span></h4>
+    ${columns(rows.map(x => ({
+      points: x.points, value: x.points + ' pt', name: x.name,
+      mine: x.points ? x.name === r.answer : !r.answer,
+      note: x.count + '× · ' + Math.round(100 * x.count / n) + '%',
+    })), 'Antwoorden op volgorde van punten')}${least}`;
 }
 function chart(report, score) {
-  const values = report.distribution;
-  if (!values) return '';
-  const avg = Math.round(values.reduce((sum, n, i) => sum + n * i * 5, 0) / report.total);
-  // Group neighboring scores on the wider scale so each column stays visible on phones.
-  const step = Math.ceil(values.length / 50);
-  const bins = Array.from({ length: Math.ceil(values.length / step) }, (_, i) =>
-    values.slice(i * step, (i + 1) * step).reduce((a, b) => a + b, 0),
-  );
-  const max = Math.max(1, ...bins);
-  return `<div class="chart" role="img" aria-label="Jouw score ${score}, gemiddelde ${avg}, hoogste score ${report.best}"><div>
-    ${bins.map((n, i) => `<i title="${i * step * 5}${step === 1 ? '' : '–' + Math.min(ceiling(), ((i + 1) * step - 1) * 5)} pt · ${n}×" class="${i === Math.floor(score / (5 * step)) ? 'yourScore' : ''}" style="height:${(n / max) * 100}%"></i>`).join('')}
-    </div><small>0<span>Gemiddeld ${avg} pt</span>${ceiling()}</small></div>`;
+  const { distribution, total, top = [] } = report;
+  if (!total || !distribution) return '';
+  const avg = distribution.reduce((sum, count, i) => sum + count * i * 5, 0) / total;
+  // The API only names the top ten. For larger groups use every occupied
+  // score, including ties and players outside the leaderboard.
+  const flights = top.length === total
+    ? top.map(r => ({ points: r.score, name: r.me ? 'Jij' : r.name, mine: r.me }))
+    : distribution.flatMap((count, i) => count ? [{
+        points: i * 5, name: count + (count === 1 ? ' speler' : ' spelers'), mine: i * 5 === score,
+      }] : []);
+  return `<div class="chart">${columns(flights.map(item => ({
+      ...item, value: alt({ score: item.points }), note: item.points + ' pt',
+    })), 'Vlieghoogte van laag naar hoog')}
+    <p>Gemiddelde hoogte <strong>${number(Math.round(avg * 10))} m</strong> · ${Math.round(avg)} pt</p></div>`;
 }
 function rankings(rows) {
   return rows
@@ -881,12 +861,15 @@ function finish(s) {
       <div class="top">${top.length ? rankings(top) : d ? 'Nog geen scores geplaatst.' : 'Laden…'}</div>
       <div class="buttons">${btn('board', 'Klassement')}${d ? btn('refresh', 'Ververs') : btn('daily', daily?.phase === 'finish' ? 'Bekijk dagvlucht' : 'Dagvlucht', 'primary')}</div>
     </aside></div>`;
-  // Large leaderboards can contain thousands of answer bars. Materialize
-  // only the question the player opens, and reuse it on subsequent toggles.
+  showOwnBar(main.querySelector('aside'));
+  // Build each answer comparison only when the question is first opened.
   main.querySelectorAll('.breakdown details').forEach((row, i) => {
-    row.querySelector('summary').addEventListener('click', () => {
-      row.querySelector('article').innerHTML = answerDetails(s, s.history[i], i);
-    }, { once: true });
+    row.addEventListener('toggle', () => {
+      if (!row.open) return;
+      const article = row.querySelector('article');
+      if (!article.hasChildNodes()) article.innerHTML = answerDetails(s, s.history[i], i);
+      showOwnBar(article);
+    });
   });
   if (!d) {
     const target = $('.top');
