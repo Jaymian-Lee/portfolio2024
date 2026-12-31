@@ -89,8 +89,13 @@
 }
 .dock-link em { font-style: normal }
 .dock-link .sprite { width: 30px; height: 30px }
-.score-dock:is(:hover, :focus-within) .dock-link span { filter: brightness(1.17) }
-.score-dock:focus-within { outline: 2px dashed var(--gold); outline-offset: 11px }
+.score-dock:hover .dock-link span { filter: brightness(1.17) }
+@media (forced-colors: none) {
+  .score-dock .dock-link:focus-visible { outline: none }
+  .score-dock .dock-link:focus-visible span {
+    filter: brightness(1.25) drop-shadow(0 0 5px #ffcd67);
+  }
+}
 .dock-list {
   pointer-events: none;
   position: relative;
@@ -121,7 +126,7 @@
 }
 .pilot-row.leading { background: #ffc46112 }
 .pilot-row.me { color: var(--gold); background: #ffcc591c }
-.pilot-row.pinned { margin-top: 10px; border-top: 1px dashed var(--gold) }
+.pilot-row.pinned { margin-top: 10px; border-top: 1px solid var(--gold) }
 .pilot-row i { font: 24px/1 Pixel,monospace; color: var(--muted) }
 .pilot-row b { font-weight: normal; color: inherit; white-space: nowrap }
 .pilot-row canvas { image-rendering: pixelated; flex: none; width: 38px; height: 32px }

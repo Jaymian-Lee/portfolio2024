@@ -63,9 +63,15 @@
   border: 0;
   -webkit-tap-highlight-color: transparent;
 }
-.stall:focus-visible {
-  outline: 2px dashed var(--cream);
-  outline-offset: 3px;
+/* Highlight the visible sign, not the transparent hit area over the boat. */
+@media (forced-colors: none) {
+  .stall:focus-visible {
+    outline: none;
+  }
+  .stall:focus-visible .bubble {
+    background: var(--gold);
+    filter: drop-shadow(0 0 6px #ffcd67);
+  }
 }
 .bubble {
   position: absolute;

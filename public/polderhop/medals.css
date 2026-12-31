@@ -360,9 +360,11 @@ dialog:has(#album) #modal-title {
   padding-right: 4px;
   overscroll-behavior: contain;
 }
-.award-list:focus-visible {
-  outline: 2px dashed #88c4f1;
-  outline-offset: 1px;
+@media (forced-colors: none) {
+  .award-list:focus-visible {
+    outline: none;
+    box-shadow: 0 0 8px #88c4f1;
+  }
 }
 .award-list h4 {
   font: 17px Pixel;
