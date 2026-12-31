@@ -20,6 +20,13 @@ async function run() {
       }
       if (req.query.path !== 'polderhop') return res.status(200).json({ entries: [], players: [] });
       const now = Date.now(), input = req.body;
+      if (input.action === 'board') {
+        const rows = Array.from({ length: 4 }, (_, i) => ({
+          place: i + 1, name: i ? 'Gast ' + i : 'Testpiloot', score: 500 - i * 50,
+          card: i ? undefined : { days: 2, best: 500, points: 900, streak: 2, stars: 2, equipped: {} },
+        }));
+        return res.status(200).json({ day: dayKey(now), rows, total: rows.length, limit: 20 });
+      }
       if (notices && input.action === 'seenPrizes') {
         notices = notices.filter(p => !input.ids.includes(p.id));
         return res.status(200).json({ ok: true });
@@ -155,6 +162,22 @@ async function run() {
     assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.deepEqual(errors, []);
     console.log('Polderhop shared prize dialog and acknowledgement survived reload');
+    await page.click('.dock-link');
+    await page.waitForSelector('#rows .pilot-row');
+    assert.equal(await page.locator('#rows .pilot-row').count(), 4);
+    await page.click('[data-period=alltime]');
+    await page.locator('#rows .pilot-row').first().click();
+    assert.match(await page.textContent('.public-pass'), /900 pt/);
+    await page.click('[data-action=backBoard]');
+    await page.waitForSelector('[data-period=alltime][aria-pressed=true]');
+    await page.click('#close');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.waitForSelector('.dock-list button');
+    assert.equal(await page.locator('.dock-list button').count(), 3);
+    await page.locator('.dock-list button').first().click();
+    assert.match(await page.textContent('.public-pass'), /Testpiloot/);
+    assert.deepEqual(errors, []);
+    console.log('Polderhop top three, full board, public pilot card and return to all-time passed');
   } finally {
     await browser.close();
     server.close();
