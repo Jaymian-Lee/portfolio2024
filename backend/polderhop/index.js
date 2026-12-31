@@ -1,6 +1,6 @@
 'use strict';
 const { identity, accountAction, guestName, profileKey } = require('./identity');
-const { advance, nonce, dayKey, report, scaleFor } = require('./game');
+const { advance, preview, nonce, dayKey, report, scaleFor } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
 const { catalog, playerId, monday, prepare, inventory } = require('./progress');
 const authActions = ['begin', 'verify', 'logout', 'deleteProfile'];
@@ -64,13 +64,19 @@ async function leaderboard(day, all, player, labels = namesFor) {
 // Bind only a started flight. Looking at the board on another device must
 // never reserve the account's daily attempt or replace an earlier score.
 async function dailyPlayer(prefix, user, action) {
-  if (!user.account) return user.device;
+  if (!user.account) return { player: user.device };
   const link = prefix + 'account:' + user.account;
-  const [known, raw] = await kvPipeline([
+  // Most account flights live under either this device or the account itself.
+  // Fetch both alongside the binding, but only use the bound flight.
+  const [known, raw, accountRaw] = await kvPipeline([
     ['GET', link],
     ['GET', prefix + 'daily:' + user.device],
+    ...(action === 'board' ? [] : [['GET', prefix + 'daily:' + user.account]]),
   ]);
-  if (known) return known;
+  if (known) return {
+    player: known,
+    saved: known === user.device ? raw : known === user.account ? accountRaw : undefined,
+  };
   const owner = raw && JSON.parse(raw).owner;
   const id =
     user.provider === 'supabase' && !raw
@@ -78,12 +84,12 @@ async function dailyPlayer(prefix, user, action) {
       : owner && owner !== user.account
         ? user.account
         : user.device;
-  if (action === 'board' || (!raw && action !== 'start')) return id;
+  if (action === 'board' || (!raw && action !== 'start')) return { player: id };
   const [, bound] = await kvPipeline([
     ['SET', link, id, 'NX', 'EX', 691200],
     ['GET', link],
   ]);
-  return bound;
+  return { player: bound };
 }
 async function run(user, body, now, hintOnly) {
   let day = dayKey(now);
@@ -100,12 +106,12 @@ async function run(user, body, now, hintOnly) {
     day = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
   const prefix = 'polderhop:flight:' + day + ':';
   const mode = body.mode === 'practice' ? 'practice' : 'daily';
-  const player =
-    mode === 'daily' || body.action === 'board' ? await dailyPlayer(prefix, user, body.action) : user.device;
+  const { player, saved } =
+    mode === 'daily' || body.action === 'board' ? await dailyPlayer(prefix, user, body.action) : { player: user.device };
   if (body.action === 'board') return leaderboard(day, prefix + 'all', player);
   const key = prefix + mode + ':' + player;
   const [firstRead, salt] = await Promise.all([
-    kvCommand(['GET', key]),
+    saved === undefined ? kvCommand(['GET', key]) : saved,
     body.action === 'start' ? getSeed() : '',
   ]);
   for (let i = 0; i < 3; i++) {
@@ -113,10 +119,8 @@ async function run(user, body, now, hintOnly) {
     const previous = raw && JSON.parse(raw);
     if (previous?.authOwner && previous.authOwner !== user.account)
       throw Object.assign(Error('account required'), { status: 401 });
+    if (hintOnly) return preview(previous, body, now);
     const { view, g, changed, completed } = advance(previous, body, day, salt, mode, player, now);
-    // Background hints never commit a landing, reserve a reward or return
-    // earlier answers. Explicit Tab, submit and expiry use the regular path.
-    if (hintOnly) return { turn: view.turn, feedback: view.feedback };
     const claim =
       mode === 'daily' &&
       user.account &&
@@ -224,7 +228,9 @@ module.exports = async function polderhop(req, res) {
     const hintOnly = body.action === 'complete' && body.preview === true;
     const user = await identity(req, res, hintOnly);
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
-    return res.status(200).json(await run(user, body, now, hintOnly));
+    const result = await run(user, body, now, hintOnly);
+    res.setHeader('Server-Timing', 'game;dur=' + Math.max(0, Date.now() - now));
+    return res.status(200).json(result);
   } catch (error) {
     if (error.status === 401) {
       const current = res.getHeader('Set-Cookie');
@@ -235,6 +241,8 @@ module.exports = async function polderhop(req, res) {
       ]);
       return res.status(401).json({ error: 'Je sessie is verlopen. Log opnieuw in.' });
     }
+    // Keep diagnostics free of names, answers, tokens and provider messages.
+    console.warn('Polderhop unavailable', body.action, error.name, Date.now() - now);
     return res.status(503).json({ error: 'Tijdelijk niet beschikbaar' });
   }
 };

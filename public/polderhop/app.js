@@ -8,6 +8,7 @@ import { panorama } from './sky.js';
 import { localDay, scenery } from './seasons.js';
 import { ribbon, tint } from './almanac.js';
 import { pilotAnimator } from './pilot.js';
+import { gameRequest } from './request.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
   modal = $('dialog'),
@@ -32,6 +33,7 @@ let sound = true,
   toastTimeout,
   busy = false,
   deadline = 0,
+  retryExpiryAt = 0,
   boardVersion = 0,
   mode = 'daily';
 try {
@@ -145,26 +147,7 @@ async function api(action, extra = {}, abort) {
   // The catalogue is public and stable for this version. All purchases and
   // equips still go to the server, which returns a fresh balance and inventory.
   if (action === 'shop' && catalog && progress) return { catalog, progress };
-  const r = await fetch('/api/polderhop', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Polderhop': '1' },
-    body: JSON.stringify({ action, mode, ...extra }),
-    signal:
-      abort && AbortSignal.any
-        ? AbortSignal.any([abort, AbortSignal.timeout(9000)])
-        : AbortSignal.timeout(9000),
-  });
-  if (r.status === 401) {
-    location.reload();
-    throw Error('Je sessie is verlopen. Log opnieuw in.');
-  }
-  if (!r.ok)
-    throw Error(
-      r.status === 429
-        ? 'Even rustig aan. Probeer het over een minuut.'
-        : 'Geen verbinding. Probeer het opnieuw.',
-    );
-  const response = await r.json();
+  const response = await gameRequest({ action, mode, ...extra }, abort);
   if (response.catalog) catalog = response.catalog;
   return response;
 }
@@ -288,6 +271,7 @@ function fly(s, earned = 0) {
   }
 }
 function home() {
+  cancelPreview();
   clearInterval(timer);
   koos.disabled = false;
   react('home');
@@ -332,59 +316,71 @@ function hud(s) {
   ${asking ? `<p class="sub">${q.sub}</p><div class="timing"><div class="meter"><i></i></div><strong id="clock"></strong></div>` : ''}</section>`;
 }
 const helpText = btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
-let previewRequest;
 const hints = new Map();
-let previewTimer,
-  previewVersion = 0;
+let previewTimer, previewRequest, lastEdit = 0, previewVersion = 0;
 function cancelPreview() {
   clearTimeout(previewTimer);
-  previewRequest?.abort();
+  previewRequest?.controller.abort();
   previewRequest = null;
   previewVersion++;
   $('#suggestion')?.remove();
 }
-function preview(input, turn) {
-  cancelPreview();
+function requestHint(answer, turn) {
+  if (previewRequest?.answer === answer) return previewRequest.promise;
+  previewRequest?.controller.abort();
+  const controller = new AbortController();
+  const promise = api('complete', { answer, turn, preview: true, check: true }, controller.signal)
+    .then((s) => {
+      if (controller.signal.aborted || s.turn !== turn || !s.feedback) return;
+      if (hints.size >= 100) hints.delete(hints.keys().next().value);
+      hints.set(answer, s);
+      return s;
+    })
+    .finally(() => {
+      if (previewRequest?.controller === controller) previewRequest = null;
+    });
+  previewRequest = { answer, controller, promise };
+  return promise;
+}
+// Tab shares the live suggestion. Neither path locks Enter or changes the clock.
+function preview(input, turn, explicit = false) {
+  clearTimeout(previewTimer);
+  const version = ++previewVersion;
   const answer = input.value;
-  if (answer.trim().length < 2) return;
-  const version = previewVersion;
-  previewTimer = setTimeout(
-    async () => {
-      if (!input.isConnected || version !== previewVersion) return;
-      try {
-        let suggestion = hints.get(answer);
-        if (!hints.has(answer)) {
-          const request = (previewRequest = new AbortController());
-          const s = await api('complete', { answer, turn, preview: true }, request.signal);
-          if (version !== previewVersion || s.turn !== turn) return;
-          suggestion = s.feedback?.suggestion;
-          if (hints.size < 100) hints.set(answer, suggestion);
-        }
-        if (
-          !input.isConnected ||
-          version !== previewVersion ||
-          answer !== input.value ||
-          !suggestion ||
-          suggestion.toLowerCase() === answer.trim().toLowerCase()
-        )
-          return;
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.id = 'suggestion';
-        item.textContent = suggestion;
-        item.setAttribute('aria-label', 'Vul aan met ' + suggestion);
-        item.onpointerdown = (e) => e.preventDefault();
-        item.onclick = () => feedback({ suggestion });
-        $('#message').replaceChildren(item);
-      } catch {
-        // A missed preview never disables submitting the actual answer.
-      }
-    },
-    hints.has(answer) ? 0 : 55,
-  );
+  const current = () => input.isConnected && version === previewVersion && answer === input.value;
+  const now = performance.now();
+  const typing = lastEdit && now - lastEdit < 115;
+  if (!explicit) lastEdit = now;
+  if (!explicit && answer.trim().length < 2) return;
+  if (explicit && !answer.trim()) return feedback({ error: 'Typ eerst een antwoord!' });
+  async function show() {
+    if (!current()) return;
+    try {
+      const s = hints.get(answer) || await requestHint(answer, turn);
+      if (!current() || !s) return;
+      if (explicit) return feedback(s.feedback);
+      const suggestion = s.feedback.suggestion;
+      if (!suggestion || suggestion.toLowerCase() === answer.trim().toLowerCase()) return;
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.id = 'suggestion';
+      item.textContent = suggestion;
+      item.setAttribute('aria-label', 'Vul aan met ' + suggestion);
+      item.onpointerdown = (e) => e.preventDefault();
+      item.onclick = () => feedback({ suggestion });
+      $('#message').replaceChildren(item);
+    } catch (error) {
+      if (explicit && current()) toast(error.message);
+    }
+  }
+  if (explicit || hints.has(answer)) return show();
+  // Wait for a brief pause during a burst, but respond fast to a single edit.
+  previewTimer = setTimeout(show, typing ? 115 : 30);
 }
 function ask(s) {
+  cancelPreview();
   hints.clear();
+  lastEdit = 0;
   react('ask');
   main.innerHTML =
     hud(s) +
@@ -412,16 +408,25 @@ function ask(s) {
       !$('.ask').classList.contains('bad')
     ) {
       e.preventDefault();
-      if ($('#suggestion')) $('#suggestion').click();
-      else send('complete', { answer: input.value });
+      if (!busy) preview(input, s.turn, true);
     }
   };
   $('.ask').onsubmit = (e) => {
     e.preventDefault();
     if (!input.value.trim()) return feedback({ error: 'Typ eerst een antwoord!' });
+    if (busy) {
+      queuedAnswer = { input, answer: input.value };
+      return;
+    }
+    // Reuse a negative check only within this question. Every possible score
+    // still goes to the server, including aliases normalized to a different word.
+    const hint = hints.get(input.value);
+    if (hint?.exact === false && performance.now() < deadline)
+      return feedback(hint.feedback.suggestion ? hint.feedback : { error: 'Niet herkend. Probeer iets anders!' });
     send('answer', { answer: input.value });
   };
   deadline = performance.now() + s.remaining;
+  retryExpiryAt = 0;
   let warned = false;
   function tick() {
     const time = Math.max(0, deadline - performance.now());
@@ -434,7 +439,7 @@ function ask(s) {
       bar.style.background = '#f36540';
       $('#clock').className = 'urgent';
     }
-    if (!time && !busy) {
+    if (!time && !busy && performance.now() >= retryExpiryAt) {
       send('status', { expired: true });
     }
   }
@@ -893,7 +898,7 @@ function finish(s) {
   offerProfile(s);
   if (s.feedback?.error) toast(s.feedback.error);
 }
-let queuedMode;
+let queuedMode, queuedAnswer;
 async function send(action, extra = {}, initial = null) {
   if (busy) return;
   cancelPreview();
@@ -909,7 +914,6 @@ async function send(action, extra = {}, initial = null) {
           ? form?.querySelector('button')
           : null;
   pending?.setAttribute('aria-busy', 'true');
-  const t = performance.now();
   try {
     const s = await (initial ||
       api(action === 'refresh' ? 'status' : action, { turn: prev?.turn, ...extra }));
@@ -942,21 +946,23 @@ async function send(action, extra = {}, initial = null) {
     fly(s, gain);
     if (moved) effect(gain ? 'jump' : 'miss', tier(gain));
     else if (action !== 'status') effect();
-    if (s.phase === 'ask') {
-      s.remaining = Math.max(0, s.remaining - (performance.now() - t) / 2);
-      ask(s);
-    }
+    if (s.phase === 'ask') ask(s);
     if (s.phase === 'result' || (s.phase === 'finish' && moved)) result(s);
     else if (s.phase === 'finish') {
       finish(s);
     }
     if (action !== 'refresh') window.scrollTo(0, 0);
   } catch (err) {
-    if (extra.expired) deadline = performance.now() + 3000;
-    toast(err.name === 'Error' ? err.message : 'Verbinding kwijt. Probeer het opnieuw.');
+    if (extra.expired) retryExpiryAt = performance.now() + 3000;
+    if (err.name !== 'Error') console.error('Polderhop', err);
+    toast(err.name === 'Error' ? err.message : 'De spelweergave ging mis. Vernieuw de pagina.');
   } finally {
     busy = false;
     pending?.removeAttribute('aria-busy');
+    const queued = queuedAnswer;
+    queuedAnswer = null;
+    if (queued?.input.isConnected && queued.answer === queued.input.value && queued.answer !== extra.answer)
+      queued.input.form.requestSubmit();
     if (initial && queuedMode) {
       main.querySelector('[aria-busy]')?.removeAttribute('aria-busy');
       mode = queuedMode;
@@ -1130,7 +1136,7 @@ document.addEventListener('click', (e) => {
       send('refresh');
       break;
     case 'complete':
-      send('complete', { answer: $('.ask input').value });
+      preview($('.ask input'), state.turn, true);
       break;
     case 'board':
     case 'today':

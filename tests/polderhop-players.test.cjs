@@ -122,6 +122,31 @@ test('guest names are stable within the day and have no browser identifier', () 
   assert.notEqual(guestName('user1', '2026-12-31'), name);
   assert.notEqual(guestName('user2', '2026-12-30'), name);
 });
+test('typing checks never score, retries recover a saved answer and next without restarting the timer', async t => {
+  let now = Date.parse('2027-01-05T13:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  const a = client(), mode = 'practice';
+  const first = await a.send('start', { mode, reset: true });
+  const q = questions.find(q => q.title === first.question.title);
+  const move = { mode, turn: first.turn, answer: q.example };
+  const check = { ...move, preview: true, check: true };
+  const snapshot = [...store];
+  assert.equal((await a.send('complete', check)).exact, true);
+  assert.equal((await a.send('complete', { ...check, answer: 'zzzzzzzqqqqqqq' })).exact, false);
+  assert.deepEqual([...store], snapshot);
+  const result = await a.send('answer', move);
+  assert.equal(result.history.length, 1);
+  assert.deepEqual(await a.send('answer', move), result);
+  const next = { mode, turn: result.turn };
+  const second = await a.send('next', next);
+  now += 1500;
+  assert.deepEqual(await a.send('next', next), { ...second, remaining: second.remaining - 1500 });
+  assert.deepEqual(await a.send('complete', check), { turn: second.turn });
+  const beforeExpiry = [...store];
+  now += 30000;
+  assert.deepEqual(await a.send('complete', { ...check, turn: second.turn }), { turn: second.turn });
+  assert.deepEqual([...store], beforeExpiry);
+});
 test('guest finish, account claim, second device, ranking and logout', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2027-01-03T13:00:00Z'));
   const a = client(),

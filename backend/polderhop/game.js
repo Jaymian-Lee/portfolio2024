@@ -216,6 +216,19 @@ function match(q, raw) {
   }
   return {};
 }
+// Read-only typing checks never build history/examples or advance an expired
+// turn. An alias can be exact even when the displayed spelling is different.
+function preview(g, body, now) {
+  const turn = g?.turn;
+  if (!g?.ends || now >= g.ends || body.turn !== turn) return { turn };
+  const raw = typeof body.answer === 'string' ? body.answer.slice(0, 90) : '';
+  const { exact, suggestion } = match(questions[g.ids[g.history.length]], raw);
+  return {
+    turn,
+    feedback: suggestion ? { suggestion } : { error: 'Typ nog wat letters.' },
+    ...(body.check === true ? { exact: Boolean(exact) } : {}),
+  };
+}
 function nickname(s) {
   const name = typeof s === 'string' ? s.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
   return /^[\p{L}\d][\p{L}\d _-]{1,17}$/u.test(name) ? name : '';
@@ -341,6 +354,7 @@ function report(g, counts = {}, total = 0, lower = 0, best = 0) {
 }
 module.exports = {
   advance,
+  preview,
   route,
   questions,
   themes,

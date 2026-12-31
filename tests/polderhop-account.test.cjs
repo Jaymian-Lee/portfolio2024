@@ -29,7 +29,7 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
     return 1;
   });
   const googleUser={id:randomUUID(),email:'pilot@example.org',user_metadata:{full_name:'Private Name'},identities:[{provider:'google'}]};
-  let expectedNonce;
+  let expectedNonce, checks = 0;
   const identities = new Map(), sessions = new Map(), tokens = new Map();
   function issue(user) {
     const access_token = randomUUID(), refresh_token = randomUUID();
@@ -68,7 +68,10 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
     }
     const token = req.headers.authorization?.replace('Bearer ','');
     if (!sessions.has(token)) return reply(401,{});
-    if (req.url === '/user') return reply(200,sessions.get(token));
+    if (req.url === '/user') {
+      checks++;
+      return reply(200,sessions.get(token));
+    }
     if (req.url === '/logout?scope=local') { sessions.delete(token); return reply(204,null); }
     return reply(404,{});
   });
@@ -109,7 +112,16 @@ test('Polderhop account signup, two browser sessions, refresh, logout and denied
   const aa = await call({action:'status'},jar(a.res));
   const bb = await call({action:'status'},jar(b.res));
   assert.deepEqual(aa.res.body,bb.res.body);
+  const before = checks;
+  const [hint, submit] = await Promise.all([
+    account.resolveSession(aa.req,resMock(),true),
+    account.resolveSession(aa.req,resMock()),
+    account.resolveSession(bb.req,resMock()),
+  ]);
+  assert.equal(checks, before + 2);
+  assert.equal(hint.user.id, submit.user.id);
   const aIdentity = await account.resolveSession(aa.req,resMock());
+  assert.equal(checks, before + 3);
   const bIdentity = await account.resolveSession(bb.req,resMock());
   assert.equal(account.playerId(aIdentity.user.id),account.playerId(bIdentity.user.id));
   const stranger = await call({...input,email:'other@example.com',username:'AnderePiloot'});

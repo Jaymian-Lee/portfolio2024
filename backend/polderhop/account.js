@@ -73,16 +73,16 @@ async function auth(path, body, access, method = body === undefined ? 'GET' : 'P
   const result = await r.json().catch(() => ({}));
   return { ok: r.ok, status: r.status, data: result };
 }
-// Coalesce concurrent refreshes within this process; GoTrue preserves its own token reuse window.
+// Share only pending GoTrue requests for the same credential. A typing hint
+// and Enter may overlap, but a completed verification is never cached.
+const verifications = new Map();
 const refreshes = new Map();
-async function refresh(token) {
+function pending(requests, token, send) {
   const key = digest(token);
-  if (!refreshes.has(key)) {
-    const promise = auth('/token?grant_type=refresh_token', { refresh_token: token });
-    refreshes.set(key, promise);
-    promise.finally(() => refreshes.delete(key)).catch(() => {});
+  if (!requests.has(key)) {
+    requests.set(key, send().finally(() => requests.delete(key)));
   }
-  return refreshes.get(key);
+  return requests.get(key);
 }
 async function resolveSession(req, res, hintOnly = false) {
   // A hint needs a verified identity, never the displayed name. Still check
@@ -91,7 +91,7 @@ async function resolveSession(req, res, hintOnly = false) {
   const c = cookies(req);
   if (!hasSession(req)) return null;
   if (c[ACCESS]) {
-    const result = await auth('/user', undefined, c[ACCESS]);
+    const result = await pending(verifications, c[ACCESS], () => auth('/user', undefined, c[ACCESS]));
     if (result.ok) {
       const u = await readProfile(result.data);
       if (!u) throw Error('identity');
@@ -100,7 +100,8 @@ async function resolveSession(req, res, hintOnly = false) {
     if (![401, 403].includes(result.status)) throw Error('auth unavailable');
   }
   if (c[REFRESH]) {
-    const result = await refresh(c[REFRESH]);
+    const result = await pending(refreshes, c[REFRESH], () =>
+      auth('/token?grant_type=refresh_token', { refresh_token: c[REFRESH] }));
     if (result.ok) {
       const u = await readProfile(result.data.user);
       if (!u) throw Error('identity');
