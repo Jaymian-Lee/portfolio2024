@@ -104,10 +104,17 @@ async function dailyPlayer(prefix, user, action) {
   const link = prefix + 'account:' + user.account;
   // Most account flights live under either this device or the account itself.
   // Fetch both alongside the binding, but only use the bound flight.
-  const [known, raw, accountRaw] = await kvPipeline([
-    ['GET', link],
-    ['GET', prefix + 'daily:' + user.device],
-    ...(action === 'board' ? [] : [['GET', prefix + 'daily:' + user.account]]),
+  // A verified account's display name and its flight are independent reads.
+  // Wait for both before binding any attempt, so a failed name lookup cannot
+  // reserve an attempt earlier than before. Moves still defer unneeded names.
+  const eagerName = (action === 'status' || action === 'start') && user.loadName && !user.name;
+  const [[known, raw, accountRaw]] = await Promise.all([
+    kvPipeline([
+      ['GET', link],
+      ['GET', prefix + 'daily:' + user.device],
+      ...(action === 'board' ? [] : [['GET', prefix + 'daily:' + user.account]]),
+    ]),
+    eagerName ? user.loadName() : undefined,
   ]);
   if (known) return {
     player: known,
@@ -300,7 +307,8 @@ module.exports = async function polderhop(req, res) {
   try {
     const hintOnly = body.action === 'complete' && body.preview === true;
     // The board already fetches names for the ranked accounts as one batch.
-    const user = await identity(req, res, hintOnly || body.action === 'board', isMove(body));
+    const user = await identity(req, res, hintOnly || body.action === 'board', isMove(body) ||
+      (body.mode !== 'practice' && (body.action === 'status' || body.action === 'start')));
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
     const result = await run(user, body, now, hintOnly);
     res.setHeader('Server-Timing', 'game;dur=' + Math.max(0, Date.now() - now));
