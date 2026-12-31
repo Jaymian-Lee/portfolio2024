@@ -6,22 +6,24 @@ import './index.css';
 import './styles/design-system.css';
 import PolderhopFlight from './components/PolderhopFlight';
 import ScrollToTop from './components/ScrollToTop';
+import { prepareNavigation } from './utils/prepareNavigation';
 
-const App = React.lazy(() => import('./App'));
-const DailyWordPage = React.lazy(() => import('./pages/DailyWordPage'));
-const ToepenPage = React.lazy(() => import('./pages/ToepenPage'));
-const PestenPage = React.lazy(() => import('./pages/PestenPage'));
-const StreamDashboardPage = React.lazy(() => import('./pages/StreamDashboardPage'));
-const StreamChatPage = React.lazy(() => import('./pages/StreamChatPage'));
-const SP500CalculatorPage = React.lazy(() => import('./pages/SP500CalculatorPage'));
-const LabPage = React.lazy(() => import('./pages/LabPage'));
-const TypeLeePage = React.lazy(() => import('./pages/TypeLeePage'));
-const ProjectCasePage = React.lazy(() => import('./pages/ProjectCasePage'));
-const NotFoundPage = React.lazy(() => import('./pages/NotFoundPage'));
+const App = React.lazy(() => import(/* webpackChunkName: "App" */ './App'));
+const DailyWordPage = React.lazy(() => import(/* webpackChunkName: "DailyWordPage" */ './pages/DailyWordPage'));
+const ToepenPage = React.lazy(() => import(/* webpackChunkName: "ToepenPage" */ './pages/ToepenPage'));
+const PestenPage = React.lazy(() => import(/* webpackChunkName: "PestenPage" */ './pages/PestenPage'));
+const StreamDashboardPage = React.lazy(() => import(/* webpackChunkName: "StreamDashboardPage" */ './pages/StreamDashboardPage'));
+const StreamChatPage = React.lazy(() => import(/* webpackChunkName: "StreamChatPage" */ './pages/StreamChatPage'));
+const SP500CalculatorPage = React.lazy(() => import(/* webpackChunkName: "SP500CalculatorPage" */ './pages/SP500CalculatorPage'));
+const LabPage = React.lazy(() => import(/* webpackChunkName: "LabPage" */ './pages/LabPage'));
+const TypeLeePage = React.lazy(() => import(/* webpackChunkName: "TypeLeePage" */ './pages/TypeLeePage'));
+const ProjectCasePage = React.lazy(() => import(/* webpackChunkName: "ProjectCasePage" */ './pages/ProjectCasePage'));
+const NotFoundPage = React.lazy(() => import(/* webpackChunkName: "NotFoundPage" */ './pages/NotFoundPage'));
 
 const savedTheme = window.localStorage.getItem('portfolio-theme');
 document.documentElement.setAttribute('data-theme', savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark');
 
+prepareNavigation();
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>

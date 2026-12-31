@@ -39,8 +39,9 @@ function benchmarkSuggestions() {
     for (const [q, query] of cases) suggest(q, query);
     return performance.now() - start;
   };
-  run();
-  console.log('Polderhop', cases.length, 'lookups, median ms', median([run(), run(), run()]).toFixed(1));
+  const first = run();
+  console.log('Polderhop', cases.length, 'first pass including lazy indexes, ms', first.toFixed(1));
+  console.log('Polderhop', cases.length, 'repeated lookups, median ms', median([run(), run(), run()]).toFixed(1));
 }
 
 function seedHistory(size) {
@@ -76,9 +77,9 @@ async function benchmarkBrowser() {
     await page.goto(base);
     await page.waitForSelector('.project-entry');
     await page.waitForLoadState('networkidle');
-    const bytes = await page.evaluate(() => performance.getEntriesByType('resource')
+    const bytes = await page.evaluate(() => [...performance.getEntriesByType('navigation'), ...performance.getEntriesByType('resource')]
       .filter(r => r.name.startsWith(location.origin)).reduce((sum, r) => sum + r.encodedBodySize, 0));
-    console.log('Home, local resource bytes before scrolling', bytes);
+    console.log('Home, local bytes including document before scrolling', bytes);
 
     await page.goto(base + '/sp500-calculator');
     const chart = page.locator('.growth-chart');

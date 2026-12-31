@@ -55,7 +55,7 @@ test('Polderhop versioned builds negotiate compression and immutable caching onl
   const build=await fs.mkdtemp(path.join(os.tmpdir(),'polderhop-bundle-'));
   await fs.mkdir(path.join(build,'polderhop'));
   const asset='polderhop/game-1234567890abcdef.js';
-  for(const [name,value] of Object.entries({'404.html':'NOT FOUND','polderhop/index.html':'home',[asset]:'plain',[asset+'.br']:'compressed'}))
+  for(const [name,value] of Object.entries({'404.html':'NOT FOUND','polderhop/index.html':'home','polderhop/index.html.br':'encoded home',[asset]:'plain',[asset+'.br']:'compressed'}))
     await fs.writeFile(path.join(build,name),value);
   const server=await createServer({build,dispatch:()=>{}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -76,5 +76,12 @@ test('Polderhop versioned builds negotiate compression and immutable caching onl
   assert.equal((await read('/'+asset,'br;q=0, gzip')).body,'plain');
   assert.equal((await read('/'+asset,'br',{Range:'bytes=0-1'})).body,'pl');
   assert.equal((await read('/'+asset,'br',{'If-None-Match':br.headers.etag})).status,304);
-  assert.doesNotMatch((await read('/','br')).headers['cache-control'],/immutable/);
+  const home = await read('/','br');
+  assert.equal(home.body,'encoded home');
+  assert.equal(home.headers['content-encoding'],'br');
+  assert.match(home.headers['content-type'],/^text\/html/);
+  assert.doesNotMatch(home.headers['cache-control'],/immutable/);
+  assert.equal((await read('/','br;q=0')).body,'home');
+  assert.equal((await read('/','br',{'If-None-Match':home.headers.etag})).status,304);
+  assert.equal((await read('/','br',{Range:'bytes=0-1'})).body,'ho');
 });

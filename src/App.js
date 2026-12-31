@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import FloatingUtilityBar from './components/FloatingUtilityBar';
 import AnimatedIcon from './components/AnimatedIcon';
 import Seo from './components/Seo';
@@ -293,6 +292,22 @@ const education = [
   { school: 'VISTA college', nl: 'Applicatie- & mediaontwikkelaar · MBO 4', en: 'Application & media developer · MBO 4', period: 'Sep 2019 - Jul 2022' }
 ];
 
+// Browser lazy loading can fetch several screens ahead on fast connections.
+// Keep the layout, but request screenshots only as their cards approach.
+function ProjectShot({ src, first }) {
+  const ref = React.useRef(null);
+  const [visible, setVisible] = useState(first || typeof IntersectionObserver === 'undefined');
+  useEffect(() => {
+    if (visible) return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisible(true);
+    }, { rootMargin: '260px' });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  return <img ref={ref} className="project-shot" src={visible ? src : undefined} alt="" decoding="async" />;
+}
+
 function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('portfolio-theme') === 'light' ? 'light' : 'dark');
   const [activeView, setActiveView] = useState('work');
@@ -383,7 +398,7 @@ function App() {
           </div>
 
           <div className="portrait-orbit">
-            <img src="/jay-portrait.webp" alt={isNl ? 'Portret van Jaymian-Lee Reinartz, full-stack developer' : 'Portrait of Jaymian-Lee Reinartz, full-stack developer'} width="1066" height="1600" fetchPriority="high" />
+            <img src="/jay-portrait.webp" alt={isNl ? 'Portret van Jaymian-Lee Reinartz, full-stack developer' : 'Portrait of Jaymian-Lee Reinartz, full-stack developer'} width="1066" height="1600" fetchpriority="high" />
           </div>
 
           <div className="identity-copy">
@@ -437,15 +452,10 @@ function App() {
             </button>
           </header>
 
-          <AnimatePresence mode="wait" initial={false}>
           {activeView === 'work' ? (
-            <motion.div
+            <div
               id="project-content"
               key="work"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
             >
           <div className="project-list">
             {activeProjects.map((project, index) => (
@@ -453,11 +463,10 @@ function App() {
                 className={`project-entry tone-${project.tone}`}
                 key={project.name}
                 data-project={project.slug}
-                style={{ '--entry-index': index }}
               >
                 {project.slug ? (
                   <Link className="project-visual" to={projectLink(project.slug, language)} aria-label={project.slug === 'polderhop' ? getProjectCase(project.slug)[language].visit : `${isNl ? 'Bekijk' : 'View'} ${project.name}`}>
-                    {project.image && <img className="project-shot" src={project.image} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />}
+                    {project.image && <ProjectShot src={project.image} first={index === 0} />}
                     <span className="project-logo" aria-hidden="true">
                       {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
                     </span>
@@ -466,7 +475,7 @@ function App() {
                   </Link>
                 ) : (
                   <div className="project-visual" aria-hidden="true">
-                    {project.image && <img className="project-shot" src={project.image} alt="" loading={index === 0 ? 'eager' : 'lazy'} decoding="async" />}
+                    {project.image && <ProjectShot src={project.image} first={index === 0} />}
                     <span className="project-logo">
                       {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
                     </span>
@@ -544,17 +553,13 @@ function App() {
             </div>
           </section>
 
-            </motion.div>
+            </div>
           ) : (
-            <motion.section
+            <section
               id="project-content"
               key="socials"
               className="socials-showcase"
               aria-label={isNl ? 'Sociale profielen' : 'Social profiles'}
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.28, ease: 'easeOut' }}
             >
               <p className="socials-intro">{isNl ? 'Volg het proces' : 'Follow the process'}</p>
               <div className="socials-list">
@@ -571,9 +576,8 @@ function App() {
                 <AnimatedIcon name="mail" size={19} />
                 {isNl ? 'Liever direct contact? Stuur me een mail.' : 'Prefer a direct line? Send me an email.'}
               </a>
-            </motion.section>
+            </section>
           )}
-          </AnimatePresence>
 
           <footer className="portfolio-footer">
             <p>© {new Date().getFullYear()} Jaymian-Lee Reinartz</p>

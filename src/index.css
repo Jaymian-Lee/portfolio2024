@@ -23,3 +23,13 @@ body {
     overflow-x: hidden;
   }
 }
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .animated-icon:hover > g { transform-origin: center; animation: icon-nudge .38s ease-in-out; }
+  .animated-icon [data-icon="arrow-right"] { --move: translateX(2px); }
+  .animated-icon [data-icon="arrow-left"] { --move: translateX(-2px); }
+  .animated-icon [data-icon="arrow-down"] { --move: translateY(2px); }
+  .animated-icon :is([data-icon="gamepad"], [data-icon="radio"], [data-icon="pencil"]) { --move: rotate(-6deg); }
+  .animated-icon :is([data-icon="trophy"], [data-icon="flask-conical"], [data-icon="graduation-cap"]) { --move: translateY(-1px) rotate(4deg); }
+  @keyframes icon-nudge { 50% { transform: var(--move, scale(.88)); } }
+}

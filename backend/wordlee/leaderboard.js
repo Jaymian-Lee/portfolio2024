@@ -1,5 +1,5 @@
 const { readRankings } = require('./rankings');
-const { isKvConfigured, kvCommand, kvPipeline } = require('../kv');
+const { isKvConfigured, kvPipeline } = require('../kv');
 const { evaluateGuess, getDailyWord, getTodayKey, normalizeWord } = require('./game');
 const SCORE_FACTOR = 10 ** 13;
 const DURATION_MULTIPLIER = 1000;
@@ -214,10 +214,15 @@ module.exports = async (req, res) => {
       const memberKey = nameMemberKey(name);
       const key = leaderboardKey(dateKey, language);
       const namesKey = leaderboardNamesKey(dateKey, language);
-      const existingStoredName = await kvCommand(['HGET', namesKey, memberKey]);
+      const historyKey = userHistoryKey(memberKey, language);
+      const [existingStoredName, existingScoreRaw, existingHistoryRaw] = await kvPipeline([
+        ['HGET', namesKey, memberKey],
+        ['ZSCORE', key, memberKey],
+        ['HGET', historyKey, dateKey]
+      ]);
+      const writes = [];
       const canonicalName = normalizeName(existingStoredName) || name;
 
-      const existingScoreRaw = await kvCommand(['ZSCORE', key, memberKey]);
       const existingAttempts = existingScoreRaw ? decodeAttempts(existingScoreRaw) : null;
       const existingMeta = existingScoreRaw ? decodeScoreMeta(existingScoreRaw) : { durationMs: null };
 
@@ -228,12 +233,10 @@ module.exports = async (req, res) => {
           (existingMeta.durationMs === null || (durationMs !== null && durationMs < existingMeta.durationMs)))
       ) {
         const score = compositeScore(attempts, durationMs, now);
-        await kvCommand(['ZADD', key, String(score), memberKey]);
-        await kvCommand(['HSET', namesKey, memberKey, canonicalName]);
+        writes.push(['ZADD', key, String(score), memberKey]);
+        writes.push(['HSET', namesKey, memberKey, canonicalName]);
       }
 
-      const historyKey = userHistoryKey(memberKey, language);
-      const existingHistoryRaw = await kvCommand(['HGET', historyKey, dateKey]);
       let historyAttempts = attempts;
 
       if (existingHistoryRaw) {
@@ -247,13 +250,14 @@ module.exports = async (req, res) => {
         }
       }
 
-      await kvCommand([
+      writes.push([
         'HSET',
         historyKey,
         dateKey,
         JSON.stringify({ dateKey, language, attempts: historyAttempts, durationMs, submittedAt: now, result: status, guesses, evaluations })
       ]);
-      await kvCommand(['HSET', playerIndexKey(language), memberKey, canonicalName]);
+      writes.push(['HSET', playerIndexKey(language), memberKey, canonicalName]);
+      await kvPipeline(writes);
       overviewCache.clear();
 
       const entries = await getLeaderboardEntries(dateKey, language);

@@ -125,7 +125,7 @@
   font-weight: 700;
   background: color-mix(in srgb, var(--surface) 85%, transparent);
   font-size: clamp(1.15rem, 5vw, 1.5rem);
-  transition: transform 0.25s ease, background 0.25s ease;
+  transition: transform 0.12s ease;
 }
 
 .tile.correct {
@@ -170,11 +170,11 @@
 }
 
 .daily-row.pop .tile {
-  animation: popIn 0.42s cubic-bezier(0.2, 0.9, 0.2, 1);
+  animation: popIn 0.14s cubic-bezier(0.2, 0.9, 0.2, 1);
 }
 
 .daily-row.shake {
-  animation: shakeRow 0.35s ease;
+  animation: shakeRow 0.2s ease;
 }
 
 .daily-tip {

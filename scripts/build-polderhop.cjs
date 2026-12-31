@@ -5,6 +5,7 @@ const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createHash } = require('node:crypto');
 const { brotliCompressSync } = require('node:zlib');
+const { writePage } = require('./initial-route.cjs');
 const { rollup } = require('rollup');
 const { minify } = require('terser');
 
@@ -37,13 +38,11 @@ async function build() {
   const script = '<script type="module" src="app.js"></script>';
   if (!styles.length || !html.includes(script)) throw Error('Missing game resources');
   const css = emit('css', styles.join('\n'));
-  writeFileSync(
-    entry,
-    html.replace(
-      script,
-      `<link rel="stylesheet" href="${css}" /><script type="module" src="${js}"></script>`,
-    ),
-  );
+  const code = readFileSync(join(root, js), 'utf8');
+  if (/<\/(script|style)\b/i.test(code + styles.join(''))) throw Error('Unsafe inline game asset');
+  const sheet = '<style data-href="' + css + '">' + styles.join('\n') + '</style>';
+  const moduleTag = '<script type="module" data-src="' + js + '">' + code + '</script>';
+  writePage(entry, html.replace(script, () => sheet + moduleTag));
 }
 build().catch((err) => {
   console.error(err);

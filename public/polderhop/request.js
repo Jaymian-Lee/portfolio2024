@@ -37,7 +37,7 @@ export async function gameRequest(data, abort) {
         headers: { 'Content-Type': 'application/json', 'X-Polderhop': '1' },
         body,
         signal: controller.signal,
-        priority: data.preview ? 'low' : 'auto',
+        priority: data.preview ? 'low' : ['answer', 'start', 'next'].includes(data.action) ? 'high' : 'auto',
       });
       if (response.ok) {
         const result = await response.json();

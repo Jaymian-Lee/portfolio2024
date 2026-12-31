@@ -331,12 +331,7 @@ function GameTimer({ game, language }) {
   return <p className="daily-timer">{copy[language].durationLabel}: {formatGameDuration(Number.isInteger(durationMs) ? durationMs : elapsed, language)}</p>;
 }
 
-function DailyWordPage() {
-  const location = useLocation();
-  const navigate = useNavigate();
-  const language = getLocaleFromPathname(location.pathname);
-  const canonicalPath = localizePath('/word-lee', language);
-  const alternatePaths = getAlternateLocalePaths(canonicalPath);
+function WordBoard({ language, dateKey, game, setGame, revealedAnswer }) {
   const [currentGuess, setCurrentGuess] = useState('');
   const [pendingGuess, setPendingGuess] = useState('');
   const [shakeRow, setShakeRow] = useState(-1);
@@ -344,6 +339,241 @@ function DailyWordPage() {
   const [popRow, setPopRow] = useState(-1);
   const [error, setError] = useState('');
   const [isCheckingGuess, setIsCheckingGuess] = useState(false);
+  const guessRequestVersionRef = useRef(0);
+  const checking = useRef(false);
+  const draft = useRef('');
+  const lookup = useRef(null);
+  const attempt = game.guesses.length + 1;
+
+  useEffect(() => () => {
+    guessRequestVersionRef.current += 1;
+    lookup.current?.controller.abort();
+  }, []);
+
+  // A read can overlap the pause before Enter. Only submitGuess changes the
+  // board or clock. Don't request the final attempt's solution in advance.
+  const check = (word) => {
+    const key = new URLSearchParams({ language, date: dateKey, guess: word, attempt }).toString();
+    if (lookup.current?.key === key) return lookup.current.promise;
+    lookup.current?.controller.abort();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    const promise = fetch('/api/wordlee/guess?' + key, { signal: controller.signal, priority: 'high' })
+      .then(async response => {
+        const data = await safeJson(response);
+        if (!response.ok || typeof data?.valid !== 'boolean') throw new Error(copy[language].wordValidationError);
+        return data;
+      })
+      .finally(() => clearTimeout(timer));
+    lookup.current = { key, promise, controller };
+    promise.catch(() => {
+      if (lookup.current?.promise === promise) lookup.current = null;
+    });
+    return promise;
+  };
+
+  const usedKeys = useMemo(() => {
+    const score = {};
+    game.guesses.forEach((guess, rowIndex) => {
+      const row = game.evaluations[rowIndex];
+      guess.split('').forEach((char, i) => {
+        const next = row[i];
+        const current = score[char];
+        if (current === 'correct') return;
+        if (current === 'present' && next === 'absent') return;
+        score[char] = next;
+      });
+    });
+    return score;
+  }, [game]);
+
+  const submitGuess = async () => {
+    if (game.status !== 'playing' || checking.current) return;
+
+    const normalizedGuess = draft.current;
+
+    if (normalizedGuess.length !== WORD_RULES.WORD_LENGTH) {
+      setError(copy[language].invalid);
+      setShakeRow(game.guesses.length);
+      setTimeout(() => setShakeRow(-1), 380);
+      return;
+    }
+
+    checking.current = true;
+    setIsCheckingGuess(true);
+    setPendingGuess(normalizedGuess);
+    draft.current = '';
+    setCurrentGuess('');
+
+    const requestVersion = guessRequestVersionRef.current + 1;
+    guessRequestVersionRef.current = requestVersion;
+    const requestLanguage = language;
+    const requestGame = game;
+
+    try {
+      const data = await check(normalizedGuess);
+      if (guessRequestVersionRef.current !== requestVersion) return;
+
+      if (!data?.valid) {
+        setPendingGuess('');
+        draft.current = normalizedGuess;
+        setCurrentGuess(normalizedGuess);
+        setError(copy[requestLanguage].invalidWord);
+        setShakeRow(requestGame.guesses.length);
+        setInvalidRow(requestGame.guesses.length);
+        setTimeout(() => {
+          if (guessRequestVersionRef.current === requestVersion) {
+            setShakeRow(-1);
+            setInvalidRow(-1);
+          }
+        }, 210);
+        return;
+      }
+
+      const nextEvaluation = Array.isArray(data.evaluation) ? data.evaluation : [];
+      if (nextEvaluation.length !== WORD_RULES.WORD_LENGTH) throw new Error(copy[requestLanguage].wordValidationError);
+      const nextGuesses = [...requestGame.guesses, normalizedGuess];
+      const nextEvaluations = [...requestGame.evaluations, nextEvaluation];
+
+      let status = 'playing';
+      if (data.solved) status = 'won';
+      if (nextGuesses.length >= WORD_RULES.MAX_GUESSES && !data.solved) status = 'lost';
+
+      const startedAt = Number.isInteger(requestGame.startedAt) ? requestGame.startedAt : Date.now();
+      const durationMs = status === 'playing' ? null : Math.max(0, Date.now() - startedAt);
+      const answer = status === 'playing' ? null : normalizeWord(data.answer);
+
+      setInvalidRow(-1);
+      setPendingGuess('');
+      setGame({ guesses: nextGuesses, evaluations: nextEvaluations, status, startedAt, durationMs, answer });
+      setPopRow(nextGuesses.length - 1);
+      setTimeout(() => {
+        if (guessRequestVersionRef.current === requestVersion) {
+          setPopRow(-1);
+        }
+      }, 155);
+      setError('');
+    } catch (err) {
+      if (guessRequestVersionRef.current !== requestVersion) return;
+      setPendingGuess('');
+      draft.current = normalizedGuess;
+      setCurrentGuess(normalizedGuess);
+      setError(copy[requestLanguage].wordValidationError);
+      setShakeRow(requestGame.guesses.length);
+      setTimeout(() => {
+        if (guessRequestVersionRef.current === requestVersion) {
+          setShakeRow(-1);
+        }
+      }, 210);
+    } finally {
+      if (guessRequestVersionRef.current === requestVersion) {
+        checking.current = false;
+        setIsCheckingGuess(false);
+      }
+    }
+  };
+
+  const onVirtualKey = (key) => {
+    if (game.status !== 'playing' || checking.current) return;
+    if (key === 'enter') return submitGuess();
+    if (key !== 'backspace' && draft.current.length === WORD_RULES.WORD_LENGTH) return;
+    const next = key === 'backspace' ? draft.current.slice(0, -1) : draft.current + key;
+    draft.current = next;
+    setError('');
+    setInvalidRow(-1);
+    setShakeRow(-1);
+    setCurrentGuess(next);
+    if (next.length === WORD_RULES.WORD_LENGTH && attempt < WORD_RULES.MAX_GUESSES) check(next);
+  };
+
+  useEffect(() => {
+    const onKeyDown = event => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+          event.target.isContentEditable || event.target.closest?.('input,textarea,select')) return;
+      if (event.key === 'Enter' || event.key === 'Backspace') {
+        if (event.key === 'Enter' && event.target.closest?.('a,button:not(.key)')) return;
+        event.preventDefault();
+        if (!event.repeat || event.key === 'Backspace') onVirtualKey(event.key.toLowerCase());
+      } else if (LETTER_INPUT_REGEX.test(event.key)) {
+        const letter = normalizeGuessChar(event.key);
+        if (/^[a-z]$/.test(letter)) onVirtualKey(letter);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  return (
+    <>
+      <section className="daily-grid" aria-label="Word grid">
+        {Array.from({ length: WORD_RULES.MAX_GUESSES }).map((_, rowIndex) => {
+          const savedGuess = game.guesses[rowIndex] || '';
+          const liveGuess = rowIndex === game.guesses.length ? (pendingGuess || currentGuess) : '';
+          const letters = (savedGuess || liveGuess).padEnd(WORD_RULES.WORD_LENGTH).split('');
+
+          return (
+            <div
+              className={`daily-row ${rowIndex === shakeRow ? 'shake' : ''} ${rowIndex === popRow ? 'pop' : ''} ${rowIndex === invalidRow ? 'invalid' : ''} ${rowIndex === game.guesses.length && isCheckingGuess ? 'pending' : ''}`}
+              key={`row-${rowIndex}`}
+            >
+              {letters.map((char, colIndex) => {
+                const state = game.evaluations[rowIndex]?.[colIndex] || 'empty';
+                return (
+                  <div className={`tile ${state}`} key={`tile-${rowIndex}-${colIndex}`}>
+                    {char.trim()}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </section>
+
+      <p className="daily-tip">{copy[language].placeholder}</p>
+
+      {error && <p className="daily-error">{error}</p>}
+      {game.status === 'won' && <p className="daily-status win">{copy[language].won}</p>}
+      {game.status === 'lost' && (
+        <p className="daily-status lose">
+          {copy[language].lost} {revealedAnswer && <><span>{copy[language].answer}:</span> <strong>{revealedAnswer.toUpperCase()}</strong></>}
+        </p>
+      )}
+      {game.status !== 'playing' && <p className="daily-done">{copy[language].alreadyDone}</p>}
+
+      <section className="keyboard" aria-label="Virtual keyboard">
+        {KEY_ROWS.map((row) => (
+          <div className="key-row" key={row}>
+            {row.split('').map((letter) => (
+              <button
+                key={letter}
+                type="button"
+                className={`key ${usedKeys[letter] || ''}`}
+                onClick={() => onVirtualKey(letter)}
+              >
+                {letter}
+              </button>
+            ))}
+          </div>
+        ))}
+        <div className="key-row">
+          <button type="button" className="key key-wide" onClick={() => onVirtualKey('enter')}>
+            {copy[language].enter}
+          </button>
+          <button type="button" className="key key-wide" onClick={() => onVirtualKey('backspace')}>
+            {copy[language].del}
+          </button>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function DailyWordPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const language = getLocaleFromPathname(location.pathname);
+  const canonicalPath = localizePath('/word-lee', language);
+  const alternatePaths = getAlternateLocalePaths(canonicalPath);
   const [theme, setTheme] = useState(() => {
     const saved = localStorage.getItem('portfolio-theme');
     if (saved === 'dark' || saved === 'light') return saved;
@@ -376,32 +606,7 @@ function DailyWordPage() {
   const [debouncedMyScoresQuery, setDebouncedMyScoresQuery] = useState('');
 
   const dateKey = useMemo(() => getTodayKey(), []);
-  const guessRequestVersionRef = useRef(0);
-  const currentGuessRef = useRef(currentGuess);
-  const gameRef = useRef(null);
-  const isCheckingGuessRef = useRef(isCheckingGuess);
-  const submitGuessRef = useRef(null);
   const scoreSpotlightRef = useRef(null);
-
-  useEffect(() => () => {
-    guessRequestVersionRef.current += 1;
-  }, []);
-
-  useEffect(() => {
-    currentGuessRef.current = currentGuess;
-  }, [currentGuess]);
-
-  useEffect(() => {
-    gameRef.current = game;
-  });
-
-  useEffect(() => {
-    isCheckingGuessRef.current = isCheckingGuess;
-  }, [isCheckingGuess]);
-
-  useEffect(() => {
-    submitGuessRef.current = submitGuess;
-  });
 
   useEffect(() => {
     const timerId = window.setTimeout(() => {
@@ -469,16 +674,8 @@ function DailyWordPage() {
   }, [language]);
 
   useEffect(() => {
-    const nextState = getInitialState(language, dateKey);
-    guessRequestVersionRef.current += 1;
     setGameLanguage(language);
-    setGame(nextState);
-    setCurrentGuess('');
-    setPendingGuess('');
-    setError('');
-    setShakeRow(-1);
-    setInvalidRow(-1);
-    setIsCheckingGuess(false);
+    setGame(getInitialState(language, dateKey));
     localStorage.setItem('portfolio-language', language);
 
     const rememberedName = localStorage.getItem(getScoreNameKey(language, dateKey)) || '';
@@ -498,36 +695,6 @@ function DailyWordPage() {
       setShowJoinPopup(true);
     }
   }, [game.status, scoreSubmitted]);
-
-  useEffect(() => {
-    const onKeyDown = (event) => {
-      const activeGame = gameRef.current;
-      if (activeGame.status !== 'playing' || isCheckingGuessRef.current) return;
-
-      if (event.key === 'Enter') {
-        submitGuessRef.current?.();
-        return;
-      }
-
-      if (event.key === 'Backspace') {
-        setError('');
-        setInvalidRow(-1);
-        setCurrentGuess((prev) => prev.slice(0, -1));
-        return;
-      }
-
-      if (LETTER_INPUT_REGEX.test(event.key) && currentGuessRef.current.length < WORD_RULES.WORD_LENGTH) {
-        const nextChar = normalizeGuessChar(event.key);
-        if (nextChar.length !== 1 || !/^[a-z]$/.test(nextChar)) return;
-        setError('');
-        setInvalidRow(-1);
-        setCurrentGuess((prev) => `${prev}${nextChar}`);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -686,124 +853,6 @@ function DailyWordPage() {
   }, [playerOptions, scoreName]);
 
   const formatDuration = value => formatGameDuration(value, language);
-
-  const usedKeys = useMemo(() => {
-    const score = {};
-    game.guesses.forEach((guess, rowIndex) => {
-      const row = game.evaluations[rowIndex];
-      guess.split('').forEach((char, i) => {
-        const next = row[i];
-        const current = score[char];
-        if (current === 'correct') return;
-        if (current === 'present' && next === 'absent') return;
-        score[char] = next;
-      });
-    });
-    return score;
-  }, [game]);
-
-  const submitGuess = async () => {
-    if (game.status !== 'playing' || isCheckingGuess) return;
-
-    const normalizedGuess = normalizeWord(currentGuess);
-
-    if (normalizedGuess.length !== WORD_RULES.WORD_LENGTH) {
-      setError(copy[language].invalid);
-      setShakeRow(game.guesses.length);
-      setTimeout(() => setShakeRow(-1), 380);
-      return;
-    }
-
-    setIsCheckingGuess(true);
-    setPendingGuess(normalizedGuess);
-    setCurrentGuess('');
-
-    const requestVersion = guessRequestVersionRef.current + 1;
-    guessRequestVersionRef.current = requestVersion;
-    const requestLanguage = language;
-    const requestGame = game;
-
-    try {
-      const response = await fetch(
-        `/api/wordlee/guess?language=${encodeURIComponent(requestLanguage)}&date=${encodeURIComponent(dateKey)}&guess=${encodeURIComponent(normalizedGuess)}&attempt=${requestGame.guesses.length + 1}`
-      );
-      const data = await safeJson(response);
-      if (!response.ok) throw new Error(data?.error || copy[requestLanguage].wordValidationError);
-      if (guessRequestVersionRef.current !== requestVersion) return;
-
-      if (!data?.valid) {
-        setPendingGuess('');
-        setCurrentGuess(normalizedGuess);
-        setError(copy[requestLanguage].invalidWord);
-        setShakeRow(requestGame.guesses.length);
-        setInvalidRow(requestGame.guesses.length);
-        setTimeout(() => {
-          if (guessRequestVersionRef.current === requestVersion) {
-            setShakeRow(-1);
-            setInvalidRow(-1);
-          }
-        }, 380);
-        return;
-      }
-
-      const nextEvaluation = Array.isArray(data.evaluation) ? data.evaluation : [];
-      if (nextEvaluation.length !== WORD_RULES.WORD_LENGTH) throw new Error(copy[requestLanguage].wordValidationError);
-      const nextGuesses = [...requestGame.guesses, normalizedGuess];
-      const nextEvaluations = [...requestGame.evaluations, nextEvaluation];
-
-      let status = 'playing';
-      if (data.solved) status = 'won';
-      if (nextGuesses.length >= WORD_RULES.MAX_GUESSES && !data.solved) status = 'lost';
-
-      const startedAt = Number.isInteger(requestGame.startedAt) ? requestGame.startedAt : Date.now();
-      const durationMs = status === 'playing' ? null : Math.max(0, Date.now() - startedAt);
-      const answer = status === 'playing' ? null : normalizeWord(data.answer);
-
-      setInvalidRow(-1);
-      setPendingGuess('');
-      setGame({ guesses: nextGuesses, evaluations: nextEvaluations, status, startedAt, durationMs, answer });
-      setPopRow(nextGuesses.length - 1);
-      setTimeout(() => {
-        if (guessRequestVersionRef.current === requestVersion) {
-          setPopRow(-1);
-        }
-      }, 460);
-      setError('');
-    } catch (err) {
-      if (guessRequestVersionRef.current !== requestVersion) return;
-      setPendingGuess('');
-      setCurrentGuess(normalizedGuess);
-      setError(err.message || copy[requestLanguage].wordValidationError);
-      setShakeRow(requestGame.guesses.length);
-      setTimeout(() => {
-        if (guessRequestVersionRef.current === requestVersion) {
-          setShakeRow(-1);
-        }
-      }, 380);
-    } finally {
-      if (guessRequestVersionRef.current === requestVersion) {
-        setIsCheckingGuess(false);
-      }
-    }
-  };
-
-  const onVirtualKey = (key) => {
-    if (game.status !== 'playing' || isCheckingGuess) return;
-    if (key === 'enter') {
-      submitGuess();
-      return;
-    }
-    if (key === 'backspace') {
-      setError('');
-      setInvalidRow(-1);
-      setCurrentGuess((prev) => prev.slice(0, -1));
-      return;
-    }
-    if (currentGuess.length >= WORD_RULES.WORD_LENGTH) return;
-    setError('');
-    setInvalidRow(-1);
-    setCurrentGuess((prev) => `${prev}${key}`);
-  };
 
   const submitScore = async (event) => {
     event.preventDefault();
@@ -982,66 +1031,7 @@ function DailyWordPage() {
 
 
 
-        <section className="daily-grid" aria-label="Word grid">
-          {Array.from({ length: WORD_RULES.MAX_GUESSES }).map((_, rowIndex) => {
-            const savedGuess = game.guesses[rowIndex] || '';
-            const liveGuess = rowIndex === game.guesses.length ? (pendingGuess || currentGuess) : '';
-            const letters = (savedGuess || liveGuess).padEnd(WORD_RULES.WORD_LENGTH).split('');
-
-            return (
-              <div
-                className={`daily-row ${rowIndex === shakeRow ? 'shake' : ''} ${rowIndex === popRow ? 'pop' : ''} ${rowIndex === invalidRow ? 'invalid' : ''} ${rowIndex === game.guesses.length && isCheckingGuess ? 'pending' : ''}`}
-                key={`row-${rowIndex}`}
-              >
-                {letters.map((char, colIndex) => {
-                  const state = game.evaluations[rowIndex]?.[colIndex] || 'empty';
-                  return (
-                    <div className={`tile ${state}`} key={`tile-${rowIndex}-${colIndex}`}>
-                      {char.trim()}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-        </section>
-
-        <p className="daily-tip">{copy[language].placeholder}</p>
-
-        {error && <p className="daily-error">{error}</p>}
-        {game.status === 'won' && <p className="daily-status win">{copy[language].won}</p>}
-        {game.status === 'lost' && (
-          <p className="daily-status lose">
-            {copy[language].lost} {revealedAnswer && <><span>{copy[language].answer}:</span> <strong>{revealedAnswer.toUpperCase()}</strong></>}
-          </p>
-        )}
-        {game.status !== 'playing' && <p className="daily-done">{copy[language].alreadyDone}</p>}
-
-        <section className="keyboard" aria-label="Virtual keyboard">
-          {KEY_ROWS.map((row) => (
-            <div className="key-row" key={row}>
-              {row.split('').map((letter) => (
-                <button
-                  key={letter}
-                  type="button"
-                  className={`key ${usedKeys[letter] || ''}`}
-                  onClick={() => onVirtualKey(letter)}
-                >
-                  {letter}
-                </button>
-              ))}
-            </div>
-          ))}
-          <div className="key-row">
-            <button type="button" className="key key-wide" onClick={() => onVirtualKey('enter')}>
-              {copy[language].enter}
-            </button>
-            <button type="button" className="key key-wide" onClick={() => onVirtualKey('backspace')}>
-              {copy[language].del}
-            </button>
-          </div>
-        </section>
-
+        {gameLanguage === language && <WordBoard key={language} {...{ language, dateKey, game, setGame, revealedAnswer }} />}
 
       <div className="leaderboard-spotlight">
         <section className="leaderboard" aria-label={copy[language].leaderboardTitle}>

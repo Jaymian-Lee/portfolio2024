@@ -58,20 +58,39 @@ export default function TypeLeePage() {
   const completed = useMemo(() => results.filter(r => !r.failed), [results]);
   const day = dayKey();
   const today = useMemo(() => completed.filter(r => r.day === day), [completed, day]);
-  const dailyDone = today.some(r => r.mode === 'daily' && r.language === settings.language);
+  const dailyDone = useMemo(() => today.some(r => r.mode === 'daily' && r.language === settings.language), [today, settings.language]);
   const dayStreak = useMemo(() => streak(results, day), [results, day]);
   const unlocked = useMemo(() => ACHIEVEMENTS.filter(a => a.check(completed)), [completed]);
   const best = useMemo(() => Math.max(0, ...completed.filter(r => r.mode !== 'zen' && !r.practice).map(r => r.wpm)), [completed]);
   const paceSpeed = settings.mode === 'race' ? (settings.pace || 60) : settings.pace;
   const ghostCharacters = run.elapsed / 60 * paceSpeed * 5;
   const totalCharacters = useMemo(() => run.words.join(' ').length, [run.words]);
-  const typedCharacters = run.entries.reduce((sum, entry) => sum + entry.length + 1, 0) + run.current.length;
+  const completedCharacters = useMemo(() => run.entries.reduce((sum, entry) => sum + entry.length + 1, 0), [run.entries]);
+  const typedCharacters = completedCharacters + run.current.length;
   const ghostIndex = useMemo(() => {
     if (!paceSpeed) return -1;
     let count = 0;
     for (let i = 0; i < run.words.length; i++) { count += run.words[i].length + 1; if (count > ghostCharacters) return i; }
     return run.words.length - 1;
   }, [paceSpeed, run.words, ghostCharacters]);
+
+  // Updating the clock or a single letter leaves both neighbouring runs intact.
+  const before = useMemo(() => {
+    const start = Math.max(0, currentIndex - 70);
+    return run.entries.slice(start).map((actual, index) => {
+      const i = start + index;
+      return <TypingWord key={i} word={settings.mode === 'zen' ? actual : run.words[i]} actual={actual}
+        typed ghost={i === ghostIndex && running} settings={settings} />;
+    });
+  }, [run.entries, currentIndex, settings, run.words, ghostIndex, running]);
+  const after = useMemo(() => settings.mode === 'zen' ? [] :
+    run.words.slice(currentIndex + 1, currentIndex + 110).map((word, index) => {
+      const i = currentIndex + 1 + index;
+      return <TypingWord key={i} word={word} actual="" ghost={i === ghostIndex && running} settings={settings} />;
+    }), [settings, run.words, currentIndex, ghostIndex, running]);
+  const activeWord = settings.mode === 'zen'
+    ? run.current || t('write anything you like', 'schrijf wat je wilt')
+    : run.words[currentIndex];
 
   const focusInput = () => requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   const restart = useCallback((options = {}) => {
@@ -235,7 +254,7 @@ export default function TypeLeePage() {
     { icon: 'bolt', name: t('Number crunch', 'Cijferkraker'), description: t('Digits and punctuation in the mix.', 'Cijfers en leestekens door elkaar.'), detail: '30s', action: () => launchTraining({ mode: 'time', time: 30, numbers: true, punctuation: true }) },
     { icon: 'refresh', name: t('Weak spots', 'Zwakke plekken'), description: weakWords.length ? weakWords.slice(0, 4).join(' · ') : t('Make a few tests to discover yours.', 'Ontdek ze door een paar tests te doen.'), detail: `${weakWords.length} ${t('words to train', 'woorden om te trainen')}`, disabled: !weakWords.length, action: () => launchTraining({ mode: 'words', wordCount: 25 }, weakWords) },
   ];
-  const commands = [
+  const commands = panel !== 'commands' ? [] : [
     { name: t('Restart test', 'Herstart test'), icon: 'refresh', action: () => { setPanel(null); restart(); } },
     { name: t('Open settings', 'Open instellingen'), icon: 'settings', action: () => setPanel('settings') },
     { name: t('Training room', 'Trainingsruimte'), icon: 'target', action: () => setPanel('training') },
@@ -284,12 +303,10 @@ export default function TypeLeePage() {
           {settings.mode === 'daily' && <p className="tl-practice-banner"><Icon name="sun" size={14}/>{day} · {t('Fixed everyday word set · 60 seconds', 'Vaste dagelijkse woordenlijst · 60 seconden')}</p>}
           <div className={`tl-typing-stage ${!focused ? 'is-blurred' : ''}`} onClick={() => { if (!run.words.length && settings.mode === 'custom') setPanel('custom'); else inputRef.current?.focus({ preventScroll: true }); }}>
             <div ref={wordsRef} className={`tl-words tl-caret-${settings.caret} tl-effect-${settings.typedEffect}`} aria-hidden="true">
-              {(settings.mode === 'zen' ? [...run.entries, run.current || t('write anything you like', 'schrijf wat je wilt')].map((word, i) => ({ word, i })) : run.words.slice(Math.max(0, currentIndex - 70), currentIndex + 110).map((word, j) => ({ word, i: Math.max(0, currentIndex - 70) + j }))).map(({ word, i }) => {
-                const active = i === currentIndex;
-                const actual = i < currentIndex ? run.entries[i] : active ? run.current : '';
-                return <TypingWord key={i} word={word} actual={actual} active={active} typed={i < currentIndex}
-                  ghost={i === ghostIndex && running} settings={settings} activeRef={activeRef} />;
-              })}
+              {before}
+              {activeWord && <TypingWord key={currentIndex} word={activeWord} actual={run.current} active
+                ghost={currentIndex === ghostIndex && running} settings={settings} activeRef={activeRef} />}
+              {after}
               {!run.words.length && settings.mode === 'custom' && <p className="tl-placeholder">{t('Add your own text to begin.', 'Voeg je eigen tekst toe om te beginnen.')}</p>}
             </div>
             <textarea ref={inputRef} className="tl-input" aria-label={t('Type the displayed words here', 'Typ hier de getoonde woorden')} aria-describedby="tl-input-hint" autoCapitalize="off" autoComplete="off" autoCorrect="off" spellCheck={false} inputMode="text" value={composing ? compositionText : run.current} onChange={e => { if (composing || e.nativeEvent.isComposing) setCompositionText(e.target.value); else acceptInput(e.target.value); }} onKeyDown={inputKeyDown} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPaste={e => { e.preventDefault(); setNotice(t('Pasting is off here. Use custom mode to practise your own text.', 'Plakken staat hier uit. Gebruik eigen tekst om je eigen woorden te oefenen.')); }} onDrop={e => e.preventDefault()} onCompositionStart={e => { setComposing(true); setCompositionText(e.target.value); }} onCompositionEnd={e => { setComposing(false); acceptInput(e.target.value); }} disabled={settings.mode === 'custom' && !run.words.length}/>

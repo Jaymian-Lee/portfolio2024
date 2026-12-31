@@ -1,7 +1,7 @@
 'use strict';
 
 const http = require('node:http');
-const { stat, realpath } = require('node:fs/promises');
+const { stat, realpath, readFile } = require('node:fs/promises');
 const { createReadStream } = require('node:fs');
 const path = require('node:path');
 const querystring = require('node:querystring');
@@ -96,6 +96,7 @@ function sendFile(req, res, entry, status) {
   }
   res.setHeader('Content-Length', range ? range.end - range.start + 1 : info.size);
   if (req.method === 'HEAD') return res.end();
+  if (entry.bytes) return res.end(range ? entry.bytes.subarray(range.start, range.end + 1) : entry.bytes);
   const stream = createReadStream(file, range || {});
   stream.on('error', () => res.destroy());
   res.on('close', () => stream.destroy());
@@ -105,7 +106,49 @@ function sendFile(req, res, entry, status) {
 async function createServer({ build = path.resolve(__dirname, '../build'),
   dispatch = require('../api/index.js'), canonicalizeApex = true } = {}) {
   const root = await realpath(build);
-  const missing = await getFile(root, '404.html');
+  // A deployed container has a read-only build tree. Bound cached bytes and
+  // entries, and never cache API responses or misses.
+  const files = new Map();
+  let budget = 16 * 1024 * 1024;
+  async function asset(relative) {
+    const key = path.normalize(relative);
+    if (files.has(key)) return files.get(key);
+    const entry = await getFile(root, key);
+    if (entry && files.size < 2048) {
+      files.set(key, entry);
+      if (entry.info.size <= Math.min(256 * 1024, budget) && /\.(br|woff2|webp|svg|html)$/.test(key)) {
+        budget -= entry.info.size;
+        entry.bytes = await readFile(entry.file);
+      }
+    }
+    return entry;
+  }
+  async function serve(req, res, entry) {
+    const type = path.extname(entry.file).toLowerCase();
+    const relative = path.relative(root, entry.file).split(path.sep).join('/');
+    const hashed = /^(?:static\/(?:css|js)\/[\w.-]+\.[a-f0-9]{8}(?:\.chunk)?\.(?:js|css)|polderhop\/game-[a-f0-9]{16}\.(?:js|css))$/.test(relative);
+    if (hashed) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    else if (type === '.html' && entry.info.size > 0) {
+      // Revalidate the document on reload. Back/forward and short repeat visits
+      // can reuse a self-contained page, including its initial scripts.
+      res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+    } else if (/^\.(?:webp|woff2|svg|png|jpg|ico)$/.test(type))
+      res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    if (hashed || type === '.html') {
+      res.setHeader('Vary', 'Accept-Encoding');
+      const br = (req.headers['accept-encoding'] || '').split(',').some(token =>
+        /^br(?:\s*;\s*q=(?:1(?:\.0+)?|0?\.\d*[1-9]\d*))?$/i.test(token.trim()));
+      if (br && !req.headers.range) {
+        const encoded = await asset(relative + '.br');
+        if (encoded) {
+          res.setHeader('Content-Encoding', 'br');
+          return sendFile(req, res, { ...encoded, originalType: type }, 200);
+        }
+      }
+    }
+    return sendFile(req, res, entry, 200);
+  }
+  const missing = await asset('404.html');
   if (!missing) throw new Error('Production build is missing generated 404.html');
   return http.createServer({ requestTimeout: 45_000 }, async (req, res) => {
     res.setHeader('Cache-Control', cacheControl);
@@ -140,8 +183,8 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
       if (gameHost) {
         // Keep the game and its API on this origin, without serving unrelated portfolio APIs.
         if (read && (pathname === '/' || pathname === '/sitemap.xml')) {
-          const entry = await getFile(root, pathname === '/' ? 'polderhop/index.html' : 'polderhop/sitemap.xml');
-          return sendFile(req, res, entry || missing, entry ? 200 : 404);
+          const entry = await asset(pathname === '/' ? 'polderhop/index.html' : 'polderhop/sitemap.xml');
+          return entry ? await serve(req, res, entry) : sendFile(req, res, missing, 404);
         }
         if (['/lab', '/lab/', '/nl/lab', '/nl/lab/'].includes(pathname) && ['GET', 'HEAD'].includes(req.method)) {
           res.statusCode = 307;
@@ -194,25 +237,9 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
       try { relative = decodeURIComponent(pathname).slice(1); } catch { /* use 404 */ }
       if (pathname === '/' || (relative && !relative.includes('\\') && !relative.includes('\0') &&
           !relative.split('/').some(part => part.startsWith('.')))) {
-        const exact = relative && !relative.endsWith('/') ? await getFile(root, relative) : null;
-        const entry = exact || await getFile(root, path.join(relative, 'index.html'));
-        if (entry && ['GET','HEAD'].includes(req.method)) {
-          if (/^static\/(?:css|js)\/[\w.-]+\.[a-f0-9]{8}(?:\.chunk)?\.(?:js|css)$/.test(relative) ||
-              /^polderhop\/game-[a-f0-9]{16}\.(js|css)$/.test(relative)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-            res.setHeader('Vary', 'Accept-Encoding');
-            const br = (req.headers['accept-encoding'] || '').split(',').some(token =>
-              /^br(?:\s*;\s*q=(?:1(?:\.0+)?|0?\.\d*[1-9]\d*))?$/i.test(token.trim()));
-            if (br && !req.headers.range) {
-              const encoded = await getFile(root, relative + '.br');
-              if (encoded) {
-                res.setHeader('Content-Encoding', 'br');
-                return sendFile(req,res,{...encoded,originalType:path.extname(relative)},200);
-              }
-            }
-          }
-          return sendFile(req, res, entry, 200);
-        }
+        const exact = relative && !relative.endsWith('/') ? await asset(relative) : null;
+        const entry = exact || await asset(path.join(relative, 'index.html'));
+        if (entry && read) return await serve(req, res, entry);
       }
       return sendFile(req, res, missing, 404);
     } catch (error) {
@@ -227,6 +254,11 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
 module.exports = { createServer };
 
 if (require.main === module) {
-  createServer().then(server => server.listen(Number(process.env.PORT || 3000), '0.0.0.0'))
+  // Pay the synchronous dictionary and question indexing cost during container
+  // startup, before the health check can route the first player here.
+  const { loadDictionary } = require('../backend/wordlee/dictionary');
+  require('../backend/polderhop/game').warmQuestions();
+  Promise.all([loadDictionary('nl'), loadDictionary('en'), createServer()])
+    .then(([, , server]) => server.listen(Number(process.env.PORT || 3000), '0.0.0.0'))
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

@@ -51,9 +51,13 @@ for (const q of questions) {
     if (item.tier === 6 && !q.example) q.example = words[id];
   }
   for (const v of q.byId.values()) if (!q.entries.has(norm(v.name))) q.entries.set(norm(v.name), v);
+  // Keep the first representative for each rarity in original dictionary order.
+  // Substitute the player's own answer only after the turn has been scored.
+  q.representatives = [];
+  for (const item of q.byId.values()) q.representatives[item.tier] ??= item.name;
   delete q.rows;
 }
-// Only build fuzzy indexes for questions a player actually types in.
+// Lazy for scripts and tests. The production server primes these before listening.
 function prepareSearch(q) {
   if (q.search) return;
   // Keep alternative spellings tied to the original score and counter.
@@ -171,8 +175,22 @@ function distanceTo(key) {
     return previous[key.length];
   };
 }
+function warmQuestions() {
+  for (const q of questions) prepareSearch(q);
+}
+
 function suggest(q, key) {
+  // Common prefixes and recurring typos are independent of any player's state.
+  // Bound memory per question. Never cache a score, session or a whole turn.
   if (key.length < 2) return;
+  if (!q.recent) q.recent = new Map();
+  if (q.recent.has(key)) return q.recent.get(key);
+  const name = findSuggestion(q, key);
+  if (q.recent.size >= 128) q.recent.delete(q.recent.keys().next().value);
+  q.recent.set(key, name);
+  return name;
+}
+function findSuggestion(q, key) {
   prepareSearch(q);
   if (q.search.has(key)) return q.search.get(key).name;
   const prefix = q.completions.get(key.slice(0, 2))?.find(([k]) => k.startsWith(key))?.[1].name;
@@ -305,13 +323,13 @@ function advance(old, body, day, seed, mode, player, now) {
   // Only release examples once this turn has been irrevocably scored.
   if (phase !== 'ask') {
     const previous = questions[g.ids[h.length - 1]];
-    const examples = new Map();
-    for (const { tier, name } of previous.byId.values()) {
+    const last = h.at(-1);
+    view.examples = [];
+    for (let tier = scale.length - 1; tier > 0; tier--) {
       const points = scale[tier];
-      if (!examples.has(points) || name === h.at(-1).answer)
-        examples.set(points, { points, name, label: labels[tier] });
+      const name = points === last.points ? last.answer : previous.representatives[tier];
+      if (name) view.examples.push({ points, name, label: labels[tier] });
     }
-    view.examples = [...examples.values()].sort((a, b) => b.points - a.points);
   }
   return { view, changed, g, completed };
 }
@@ -364,5 +382,6 @@ module.exports = {
   dayKey,
   norm,
   suggest,
+  warmQuestions,
   scaleFor,
 };

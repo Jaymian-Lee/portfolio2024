@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
+import React from 'react';
 
 // Motion behavior follows the hover-driven approach used by lucide-animated.
 // https://lucide-animated.com/
@@ -24,11 +23,10 @@ const iconShapes = {
 };
 
 export default function AnimatedIcon({ name, size = 20, className = '', title, ...props }) {
-  const [isActive, setIsActive] = useState(false);
   const shape = iconShapes[name] || iconShapes['arrow-right'];
 
   return (
-    <motion.svg
+    <svg
       className={`animated-icon ${className}`}
       width={size}
       height={size}
@@ -40,17 +38,10 @@ export default function AnimatedIcon({ name, size = 20, className = '', title, .
       strokeLinejoin="round"
       aria-hidden={title ? undefined : true}
       role={title ? 'img' : undefined}
-      onHoverStart={() => setIsActive(true)}
-      onHoverEnd={() => setIsActive(false)}
       {...props}
     >
       {title && <title>{title}</title>}
-      <motion.g
-        animate={isActive ? { x: name.includes('right') ? [0, 2, 0] : name.includes('left') ? [0, -2, 0] : 0, y: name === 'arrow-down' ? [0, 2, 0] : name === 'graduation-cap' ? [0, -1, 0] : name === 'archive' ? [0, 1, 0] : name === 'flask-conical' ? [0, -1, 0] : name === 'trophy' ? [0, -1, 0] : name === 'calculator' ? [0, -1, 0] : 0, rotate: name === 'gamepad' ? [0, -5, 5, 0] : name === 'graduation-cap' ? [0, -3, 3, 0] : name === 'flask-conical' ? [0, -4, 4, 0] : name === 'trophy' ? [0, -3, 3, 0] : name === 'pencil' ? [0, -6, 0] : name === 'radio' ? [0, -4, 4, 0] : 0, scale: ['plus', 'x', 'mail', 'sun', 'moon', 'archive', 'sparkles', 'calculator'].includes(name) ? [1, 0.88, 1] : 1 } : { x: 0, y: 0, rotate: 0, scale: 1 }}
-        transition={{ duration: 0.38, ease: 'easeInOut' }}
-      >
-        {shape}
-      </motion.g>
-    </motion.svg>
+      <g data-icon={name}>{shape}</g>
+    </svg>
   );
 }

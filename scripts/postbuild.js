@@ -14,6 +14,8 @@ for (const dir of ['build/static/js', 'build/static/css']) {
 const game = spawnSync(process.execPath, ['scripts/build-polderhop.cjs'], { stdio: 'inherit' });
 if (game.status !== 0) process.exit(game.status ?? 1);
 
+if (!process.env.VERCEL && !process.env.CI) require('node:fs').rmSync('build/bundle-stats.json', { force: true });
+
 if (process.env.VERCEL || process.env.CI) {
   console.log('Skipping react-snap during CI/Vercel build; writing route metadata fallbacks.');
   spawnSync(process.execPath, ['scripts/generate-og-images.js'], { stdio: 'inherit', env: process.env });

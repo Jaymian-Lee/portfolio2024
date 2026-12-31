@@ -201,10 +201,14 @@ function createRouteHtml(source, route) {
 }
 
 const source = fs.readFileSync(indexPath, 'utf8');
+const { initialRoute, writePage } = require('./initial-route.cjs');
+const stats = path.join(buildDir, 'bundle-stats.json');
+const embed = initialRoute(buildDir, JSON.parse(fs.readFileSync(stats, 'utf8')).namedChunkGroups);
+fs.unlinkSync(stats);
 routes.forEach((route) => {
   const outputDir = path.join(buildDir, ...route.path.split('/').filter(Boolean));
   fs.mkdirSync(outputDir, { recursive: true });
-  fs.writeFileSync(path.join(outputDir, 'index.html'), createRouteHtml(source, route));
+  writePage(path.join(outputDir, 'index.html'), embed(createRouteHtml(source, route), route.path));
 });
 
 console.log(`Wrote static metadata fallbacks for ${routes.length} public routes.`);

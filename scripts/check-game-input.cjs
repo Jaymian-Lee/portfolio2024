@@ -1,0 +1,108 @@
+'use strict';
+// Run with Playwright after a production build. Uses local game logic and a
+// temporary practice session. No real accounts, scores or external requests.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { createServer } = require('../deployment/server.cjs');
+const { advance, preview, questions, dayKey } = require('../backend/polderhop/game');
+const { loadDictionary } = require('../backend/wordlee/dictionary');
+const { getDailyWord } = require('../backend/wordlee/game');
+const guess = require('../backend/wordlee/guess');
+
+async function run() {
+  let game, checks = [], answers = 0;
+  const server = await createServer({
+    dispatch: async (req, res) => {
+      if (req.query.path === 'wordlee/guess') {
+        checks.push(req.query.guess);
+        if (req.query.guess === 'zzzzz') await new Promise(resolve => setTimeout(resolve, 180));
+        return guess(req, res);
+      }
+      if (req.query.path !== 'polderhop') return res.status(200).json({ entries: [], players: [] });
+      const now = Date.now(), input = req.body;
+      if (input.preview) return res.status(200).json(preview(game, input, now));
+      if (input.action === 'answer') answers++;
+      const { view, g } = advance(game, input, dayKey(now), 'test', input.mode, 'test', now);
+      game = g;
+      res.status(200).json(view);
+    }
+  });
+  const browser = await chromium.launch();
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.route('https://**', route => route.abort());
+    await Promise.all(['nl', 'en'].map(loadDictionary));
+    await page.goto(base + '/nl');
+    await page.click('.fud-wordlee');
+    await page.waitForSelector('.daily-grid');
+    await page.keyboard.type('zzzzz');
+    await page.keyboard.press('Backspace');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+    const day = await page.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('daily-word:nl:')).slice(-10));
+    const word = getDailyWord('nl', day) === 'water' ? 'plant' : 'water';
+    const response = page.waitForResponse(r => r.url().includes('guess=' + word));
+    await page.keyboard.type(word);
+    await response;
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('.tile:not(.empty)').count(), 0);
+    const persisted = () => page.evaluate(day => JSON.parse(localStorage['daily-word:nl:' + day]).guesses, day);
+    assert.deepEqual(await persisted(), []);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tile:not(.empty)');
+    assert.deepEqual(await persisted(), [word]);
+    assert.equal(checks.filter(key => key === word).length, 1);
+    await page.reload();
+    await page.waitForSelector('.tile:not(.empty)');
+    for (let i = 0; i < 5; i++) await page.locator('.key').filter({ hasText: /^z$/i }).first().click();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.daily-row.invalid');
+    assert.deepEqual(await persisted(), [word]);
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await page.getByRole('button', { name: 'Toggle language' }).click();
+    await page.waitForURL(base + '/word-lee');
+    await page.waitForSelector('html[lang=en] .daily-grid');
+    await page.waitForSelector('.daily-grid');
+    assert.equal(await page.locator('.daily-grid').innerText().then(s => s.trim()), '');
+    await page.keyboard.type('water');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.tile:not(.empty)');
+    assert.deepEqual(await persisted(), [word]);
+    console.log('Word-Lee keyboard, taps, edits, delayed lookup, single confirmation, reload and language passed');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + '/polderhop/');
+    await page.click('[data-action=practice]');
+    await page.waitForSelector('.ask input');
+    const input = page.locator('.ask input');
+    const hint = page.waitForResponse(r => r.url().endsWith('/api/polderhop') && r.request().postDataJSON()?.preview);
+    await input.fill('zzzzzzzzzz');
+    await hint;
+    await page.waitForTimeout(40);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.ask.bad');
+    assert.equal(answers, 0);
+    for (let i = 0; i < 7; i++) {
+      await page.waitForSelector('.ask input');
+      const q = questions[game.ids[i]];
+      await input.fill(q.example);
+      await page.waitForSelector('#message.confirm');
+      assert.equal(answers, i);
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.result');
+      assert.equal(answers, i + 1);
+      assert.equal(game.history.at(-1).answer, q.example);
+      if (i < 6) await page.click('[data-action=next]');
+    }
+    assert.deepEqual(errors, []);
+    console.log('Polderhop negative check and seven confirmed practice turns passed');
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

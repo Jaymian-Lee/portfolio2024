@@ -350,6 +350,10 @@ function preview(input, turn, explicit = false) {
   const now = performance.now();
   const typing = lastEdit && now - lastEdit < 115;
   if (!explicit) lastEdit = now;
+  if (previewRequest && previewRequest.answer !== answer) {
+    previewRequest.controller.abort();
+    previewRequest = null;
+  }
   if (!explicit && answer.trim().length < 2) return;
   if (explicit && !answer.trim()) return feedback({ error: 'Typ eerst een antwoord!' });
   async function show() {
@@ -358,6 +362,13 @@ function preview(input, turn, explicit = false) {
       const s = hints.get(answer) || await requestHint(answer, turn);
       if (!current() || !s) return;
       if (explicit) return feedback(s.feedback);
+      // Server-checked exact match, without disclosing rarity or reserving points.
+      if (s.exact && s.feedback.suggestion?.toLowerCase() === answer.trim().toLowerCase() && performance.now() < deadline) {
+        const message = $('#message');
+        message.className = 'confirm';
+        message.textContent = 'Herkend! Druk op Enter of Vlieg!';
+        return;
+      }
       const suggestion = s.feedback.suggestion;
       if (!suggestion || suggestion.toLowerCase() === answer.trim().toLowerCase()) return;
       const item = document.createElement('button');
@@ -374,7 +385,7 @@ function preview(input, turn, explicit = false) {
   }
   if (explicit || hints.has(answer)) return show();
   // Wait for a brief pause during a burst, but respond fast to a single edit.
-  previewTimer = setTimeout(show, typing ? 115 : 30);
+  previewTimer = setTimeout(show, typing ? 65 : 12);
 }
 function ask(s) {
   cancelPreview();
@@ -387,14 +398,18 @@ function ask(s) {
     <form class="ask" novalidate><input enterkeyhint="send" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="80" aria-label="Je antwoord" aria-describedby="message" aria-autocomplete="inline" placeholder="Typ je antwoord…" required><button class="primary">Vlieg!</button></form>
     <div id="message" aria-live="polite">${helpText}</div></section>`;
   const input = $('.ask input'),
-    bar = $('.meter i');
+    bar = $('.meter i'),
+    clock = $('#clock'),
+    message = $('#message');
   input.focus({ preventScroll: true });
   input.oninput = () => {
     react('type', 720);
     input.removeAttribute('aria-invalid');
-    $('.ask').className = 'ask';
-    $('#message').className = '';
-    $('#message').innerHTML = helpText;
+    input.form.className = 'ask';
+    if (message.className || message.firstElementChild?.id === 'suggestion' || !message.firstElementChild) {
+      message.className = '';
+      message.innerHTML = helpText;
+    }
     preview(input, s.turn);
   };
   input.onkeydown = (e) => {
@@ -422,6 +437,10 @@ function ask(s) {
     const hint = hints.get(input.value);
     if (hint?.exact === false && performance.now() < deadline)
       return feedback(hint.feedback.suggestion ? hint.feedback : { error: 'Niet herkend. Probeer iets anders!' });
+    if (hint?.exact && performance.now() < deadline) {
+      message.className = 'confirm';
+      message.textContent = 'Herkend! Score opslaan…';
+    }
     send('answer', { answer: input.value });
   };
   deadline = performance.now() + s.remaining;
@@ -430,13 +449,13 @@ function ask(s) {
   function tick() {
     const time = Math.max(0, deadline - performance.now());
     const nextClock = Math.ceil(time / 1000) + ' s';
-    if ($('#clock').textContent !== nextClock) $('#clock').textContent = nextClock;
+    if (clock.textContent !== nextClock) clock.textContent = nextClock;
     bar.style.transform = 'scaleX(' + time / 30000 + ')';
-    if (time < 6500) {
-      if (!warned) react('hurry', 1600);
+    if (time < 6500 && !warned) {
+      react('hurry', 1600);
       warned = true;
       bar.style.background = '#f36540';
-      $('#clock').className = 'urgent';
+      clock.className = 'urgent';
     }
     if (!time && !busy && performance.now() >= retryExpiryAt) {
       send('status', { expired: true });
@@ -910,7 +929,7 @@ async function send(action, extra = {}, initial = null) {
       today = scenery(s.day);
       decorate(today);
     }
-    $('time').textContent = dateLabel(s.day);
+    if (s.day !== prev?.day) $('time').textContent = dateLabel(s.day);
     if (s.phase === 'home' || (action === 'status' && !extra.expired)) {
       home();
       return;
@@ -935,6 +954,10 @@ async function send(action, extra = {}, initial = null) {
     }
     if (action !== 'refresh') window.scrollTo(0, 0);
   } catch (err) {
+    if (action === 'answer' && form?.isConnected && form.querySelector('input').value === extra.answer) {
+      $('#message').className = 'alert';
+      $('#message').textContent = 'Geen bevestiging. Druk opnieuw op Enter.';
+    }
     if (extra.expired) retryExpiryAt = performance.now() + 3000;
     if (err.name !== 'Error') console.error('Polderhop', err);
     toast(err.name === 'Error' ? err.message : 'De spelweergave ging mis. Vernieuw de pagina.');

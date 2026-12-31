@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import AnimatedIcon from './AnimatedIcon';
 import './FloatingUtilityBar.css';
 
@@ -58,12 +59,12 @@ function FloatingUtilityBar({
       </button>
 
       {wordLee && (
-        <a className="fud-card fud-wordlee" href={wordLee.href || '/word-lee'} aria-label={`${wordLee.label}: ${wordLee.hint}`} title={wordLee.label}>
+        <Link className="fud-card fud-wordlee" to={wordLee.href || '/word-lee'} aria-label={`${wordLee.label}: ${wordLee.hint}`} title={wordLee.label}>
           <span className="wordlee-mark" aria-hidden="true"><i /><i /><i /><i /><i /></span>
           <AnimatedIcon name="gamepad" size={19} className="fud-wordlee-gamepad" aria-hidden="true" />
           <span className="fud-label fud-wordlee-label">{wordLee.label}</span>
           <span className="fud-wordlee-hint">{wordLee.hint} <AnimatedIcon name="arrow-right" size={13} /></span>
-        </a>
+        </Link>
       )}
     </div>
   );
