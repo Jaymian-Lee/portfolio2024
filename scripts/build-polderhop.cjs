@@ -1,6 +1,6 @@
 'use strict';
-// Fingerprint only the generated assets. The HTML always revalidates so an
-// update changes both URLs together. Source modules still run on the dev server.
+// Keep versioned assets available for verification. The game receives the same
+// code and styles inline, while local development still uses source modules.
 const { readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { createHash } = require('node:crypto');
@@ -37,10 +37,15 @@ async function build() {
   });
   const script = '<script type="module" src="app.js"></script>';
   if (!styles.length || !html.includes(script)) throw Error('Missing game resources');
-  const css = emit('css', styles.join('\n'));
+  // Pixel is used by every label. Inline the small font to avoid a second
+  // round trip before the controls are readable on a first visit.
+  const pixel = readFileSync(join(root, 'pixel.woff2')).toString('base64');
+  const cssText = styles.join('\n').replace('url(pixel.woff2)', 'url(data:font/woff2;base64,' + pixel + ')');
+  html = html.replace(/<link rel="preload" href="pixel\.woff2"[^>]+>/, '');
+  const css = emit('css', cssText);
   const code = readFileSync(join(root, js), 'utf8');
   if (/<\/(script|style)\b/i.test(code + styles.join(''))) throw Error('Unsafe inline game asset');
-  const sheet = '<style data-href="' + css + '">' + styles.join('\n') + '</style>';
+  const sheet = '<style data-href="' + css + '">' + cssText + '</style>';
   const moduleTag = '<script type="module" data-src="' + js + '">' + code + '</script>';
   writePage(entry, html.replace(script, () => sheet + moduleTag));
 }

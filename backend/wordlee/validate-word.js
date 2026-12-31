@@ -3,11 +3,6 @@ const { loadDictionary } = require('./dictionary');
 const COMBINING_MARKS_REGEX = /[\u0300-\u036f]/g;
 const SPELLCHECK_WORD_LENGTH = 5;
 
-const wordValidityCache = {
-  en: new Map(),
-  nl: new Map()
-};
-
 function normalizeLanguage(language) {
   return language === 'nl' ? 'nl' : 'en';
 }
@@ -23,21 +18,12 @@ async function isValidWord(language, word) {
   const normalizedLanguage = normalizeLanguage(language);
   const normalizedWord = normalizeSpellcheckWord(word);
 
-  if (wordValidityCache[normalizedLanguage].has(normalizedWord)) {
-    return {
-      normalizedWord,
-      valid: wordValidityCache[normalizedLanguage].get(normalizedWord)
-    };
-  }
-
   if (normalizedWord.length !== SPELLCHECK_WORD_LENGTH || !/^[a-z]+$/.test(normalizedWord)) {
-    wordValidityCache[normalizedLanguage].set(normalizedWord, false);
     return { normalizedWord, valid: false };
   }
 
   const spellchecker = await loadDictionary(normalizedLanguage);
   const valid = Boolean(spellchecker.correct(normalizedWord));
-  wordValidityCache[normalizedLanguage].set(normalizedWord, valid);
 
   return {
     normalizedWord,

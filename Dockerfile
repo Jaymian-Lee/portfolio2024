@@ -4,9 +4,14 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci
 
+FROM deps AS words
+COPY scripts/compile-wordlee.cjs ./scripts/
+RUN node scripts/compile-wordlee.cjs /app/wordlee.json
+
 FROM deps AS build
 COPY . .
-RUN node --test scripts/redis-fixture.cjs tests/polderhop.test.cjs tests/polderhop-players.test.cjs tests/polderhop-account.test.cjs tests/polderhop-progress.test.cjs tests/polderhop-domain.test.cjs && CI=true npm run build && test -s build/404.html
+COPY --from=words /app/wordlee.json ./backend/wordlee/wordlee.json
+RUN node --test scripts/redis-fixture.cjs tests/*.test.cjs && CI=true npm run build && test -s build/404.html
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
@@ -14,7 +19,7 @@ ENV NODE_ENV=production PORT=3000 TZ=UTC
 COPY --from=build --chown=node:node /app/build ./build
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node api ./api
-COPY --chown=node:node backend ./backend
+COPY --from=build --chown=node:node /app/backend ./backend
 COPY --chown=node:node deployment/server.cjs ./deployment/server.cjs
 USER node
 EXPOSE 3000

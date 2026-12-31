@@ -258,7 +258,6 @@ function fly(s, earned = 0) {
   pilot.classList.remove('rise', 'boost');
   delete pilot.dataset.tier;
   if (earned) {
-    void pilot.offsetWidth;
     pilot.classList.add('rise');
     if (level >= 4) {
       pilot.classList.add('boost');
@@ -471,8 +470,9 @@ function feedback(f) {
     msg = $('#message'),
     form = $('.ask');
   if (!input) return;
+  const repeat = form.classList.contains('bad') && !f.suggestion;
   form.className = 'ask';
-  void form.offsetWidth;
+  if (repeat) void form.offsetWidth;
   if (f.suggestion) {
     react('hint', 950);
     input.removeAttribute('aria-invalid');
@@ -945,7 +945,10 @@ async function send(action, extra = {}, initial = null) {
     const gain = moved ? s.history.at(-1)?.points : 0;
     world.className = s.phase === 'finish' && !moved ? 'final' : 'flying';
     fly(s, gain);
-    if (moved) effect(gain ? 'jump' : 'miss', tier(gain));
+    // Give the result panel its first frame before synthesizing a new clip.
+    if (moved) requestAnimationFrame(() => setTimeout(() => {
+      if (state === s) effect(gain ? 'jump' : 'miss', tier(gain));
+    }, 0));
     else if (action !== 'status') effect();
     if (s.phase === 'ask') ask(s);
     if (s.phase === 'result' || (s.phase === 'finish' && moved)) result(s);

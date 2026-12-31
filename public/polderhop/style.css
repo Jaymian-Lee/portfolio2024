@@ -679,8 +679,11 @@ h3 {
 }
 .result {
   border-color: color-mix(in srgb, var(--tone) 60%, #15243a);
-  animation: pop 0.25s ease-out;
+  animation: settle-result 110ms ease-out;
   padding-top: 0;
+}
+@keyframes settle-result {
+  from { transform: translateY(4px); }
 }
 @keyframes pop {
   from {
