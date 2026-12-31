@@ -1,0 +1,252 @@
+/* The dock is anchored in the water to the right of the launch menu. */
+.score-dock {
+  --post: #321f30;
+  --wood: #814332;
+  --rim: #d07a43;
+  --board: #1d2138;
+  position: fixed;
+  isolation: isolate;
+  right: clamp(32px, 5vw, 125px);
+  bottom: 17dvh;
+  width: clamp(211px, 19.5vw, 326px);
+  background: var(--board);
+  border: 5px solid var(--wood);
+  box-shadow: 0 -3px var(--rim), 0 0 0 3px var(--post), 0 5px 0 3px var(--post),
+    inset 0 0 0 3px #100f23;
+  padding: 41px 5px 31px;
+  color: #ffefd2;
+}
+.score-dock::before, .score-dock::after {
+  content: "";
+  position: absolute;
+  top: 11px;
+  left: -20px;
+  width: 10px;
+  height: 15px;
+  border: 3px solid #934c30;
+  background: #ffe599;
+  box-shadow: inset 0 4px #ffb74c, 0 0 0 2px var(--post), 0 -5px 0 -1px var(--post),
+    0 4px 0 -1px var(--post), 0 2px 17px 4px #ffab3788;
+  pointer-events: none;
+}
+.score-dock::after { left: auto; right: -20px }
+.pier {
+  position: absolute;
+  top: calc(100% + 13px);
+  width: 16px;
+  height: clamp(25px, 5vh, 60px);
+  left: 7%;
+  background: linear-gradient(90deg, #ad6242 22%, #6b3834 22% 64%, #492940 64%);
+  border: 3px solid var(--post);
+  border-top: 6px solid #452331;
+}
+.pier + .pier { left: auto; right: 7% }
+.pier::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  width: 32px;
+  height: 3px;
+  left: -11px;
+  background: #1a183c;
+  box-shadow: -8px 4px #583a48aa, 21px 5px #efab7277, 5px 10px #181836aa,
+    -3px 14px #bd765d66, -17px 19px #25183180, 10px 24px #29203877;
+}
+.score-dock .dock-link {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: none;
+  padding: 0;
+  box-shadow: none;
+  border: none;
+}
+.dock-link span {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: calc(100% + 16px);
+  background: linear-gradient(#884435 45%, #77382f 45%);
+  border-block: 3px solid var(--rim);
+  box-shadow: 0 0 0 3px var(--post), inset 0 -3px #592631;
+  color: var(--gold);
+  text-shadow: 0 3px var(--post);
+  bottom: -7px;
+  height: 34px;
+  font-size: 19px;
+  letter-spacing: 1.4px;
+}
+.dock-link span:first-child {
+  top: -8px;
+  height: 46px;
+  font-size: clamp(20px, 1.6vw, 27px);
+  color: var(--cream);
+  letter-spacing: 1px;
+  border-top-color: #ffbb69;
+}
+.dock-link em { font-style: normal }
+.dock-link .sprite { width: 30px; height: 30px }
+.score-dock:is(:hover, :focus-within) .dock-link span { filter: brightness(1.17) }
+.score-dock:focus-within { outline: 2px dashed var(--gold); outline-offset: 11px }
+.dock-list {
+  pointer-events: none;
+  position: relative;
+  min-height: 84px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  background: repeating-linear-gradient(#ffffff04 0 1px, transparent 1px 4px);
+}
+.dock-list p { text-align: center; font-size: 13px; padding: 12px 0 }
+.pilot-row, .pilot-row button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 10px;
+  margin: 0;
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+  text-align: left;
+  box-shadow: none;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #ffffff16;
+}
+.pilot-row.leading { background: #ffc46112 }
+.pilot-row.me { color: var(--gold); background: #ffcc591c }
+.pilot-row.pinned { margin-top: 10px; border-top: 1px dashed var(--gold) }
+.pilot-row i { font: 24px/1 Pixel,monospace; color: var(--muted) }
+.pilot-row b { font-weight: normal; color: inherit; white-space: nowrap }
+.pilot-row canvas { image-rendering: pixelated; width: 42px; height: 28px }
+.pilot-row span, .pilot-row button {
+  min-width: 0;
+  flex: 1;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pilot-row button {
+  width: auto;
+  pointer-events: auto;
+  display: block;
+  padding: 0;
+  min-height: 30px;
+  border: 0;
+}
+.pilot-row button:hover { color: var(--gold); background: transparent; text-decoration: underline }
+.pilot-row button:focus-visible { outline-offset: -2px }
+.pilot-row:hover:has(button), button.pilot-row:hover { background: #46638f66 }
+.dock-list .pilot-row {
+  font-size: clamp(12px, .92vw, 15px);
+  padding: 0 6px;
+  gap: 6px;
+  min-height: clamp(36px, 4.5dvh, 44px);
+}
+.dock-list .pilot-row span { flex: none; color: var(--gold) }
+.place {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 24px;
+  color: var(--muted);
+  font: bold 13px/1 Consolas, monospace;
+}
+.place:is(.podium-1,.podium-2,.podium-3) {
+  font: 22px/1 Pixel,monospace;
+  color: #2c182b;
+  background: var(--gold);
+  clip-path: polygon(20% 0,80% 0,80% 12%,90% 12%,90% 88%,80% 88%,80% 100%,20% 100%,20% 88%,10% 88%,10% 12%,20% 12%);
+  box-shadow: inset 0 3px #ffffff59,inset 0 -4px #72283747;
+}
+.place.podium-2 { background: #c3d9ee }
+.place.podium-3 { background: #ed986a }
+.tabs.periods { grid-template-columns: repeat(4,1fr); margin-bottom: 10px }
+.periods button:last-child { grid-column: 1 / -1 }
+.rank-caption, .rank-pages {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 10px 0;
+}
+.rank-caption span { text-align: right }
+.rank-pages button { padding: 4px 10px }
+.pass-sky {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding: 16px;
+  background: radial-gradient(ellipse at 18% 70%, #544774, transparent 65%), #10192f;
+  border-block: 2px solid #546584;
+}
+.pass-sky canvas {
+  width: min(112px, 25vw);
+  image-rendering: pixelated;
+  background-size: 62px 56px;
+  background-image: radial-gradient(1.5px 1.5px at 5px 17px,#fff6cb 90%,transparent),radial-gradient(1px 1px at 43px 32px,#ebcefa 90%,transparent);
+}
+.pass-sky h3 { font-size: 29px; color: var(--cream); text-transform: none; overflow-wrap: anywhere; margin: 0 0 5px }
+.pass-sky > div { min-width: 0 }
+.pass-sky span { color: var(--muted) }
+.pass-sky strong:not(.place) { display: flex; align-items: center; gap: 6px; color: var(--gold); font: 28px/1 Pixel,monospace; margin-top: 5px }
+.public-pass dl { display: grid; grid-template-columns: repeat(2,1fr); gap: 2px }
+.public-pass dl div { background: #203150; padding: 9px 12px }
+.public-pass dt { color: var(--muted); font-size: 13px }
+.public-pass dd { margin: 2px 0 0; font: 26px/1 Pixel,monospace }
+.public-pass button { width: 100% }
+@media (max-width: 1150px) {
+  .score-dock { right: 3vw }
+  .dock-list .pilot-row { padding-inline: 1px; gap: 4px }
+}
+@media (min-width: 800px) and (max-width: 929px) {
+  .score-dock { width: min(212px, calc(50vw - 238px)); right: 26px; bottom: 18dvh }
+  .dock-link span:first-child { font-size: 17px; gap: 4px }
+  .dock-link .sprite { width: 21px; height: 21px }
+  .dock-list .pilot-row { font-size: 11px }
+  .dock-list .place { min-width: 25px }
+}
+@media (max-width: 799px) {
+  .score-dock {
+    position: relative;
+    grid-area: 2 / 1;
+    justify-self: end;
+    align-self: end;
+    inset: auto;
+    margin-right: 2vw;
+    margin-bottom: clamp(36px, 5dvh, 60px);
+    width: clamp(77px, 22vw, 135px);
+    height: 52px;
+    padding: 0;
+  }
+  .dock-link span:first-child { font-size: 18px; height: 54px; gap: 3px; top: -6px }
+  .dock-link .sprite { width: 21px; height: 21px }
+  .score-dock::before, .score-dock::after, .dock-link em, .dock-link span:last-child, .dock-list { display: none }
+  .pier { top: 100%; height: 20px; width: 11px }
+  .pier::after { box-shadow: -5px 5px #20153755 }
+}
+@media (max-height: 505px), (max-width: 620px) and (max-height: 615px) {
+  .score-dock { display: none }
+}
+@media (max-width: 560px) {
+  .tabs.periods { grid-template-columns: repeat(2,1fr) }
+  .pilot-row { padding-inline: 3px; gap: 5px }
+  .pilot-row canvas { width: 30px; height: 20px }
+  .pass-sky { gap: 10px; padding: 10px }
+  .public-pass dl div { padding: 9px 6px }
+  .public-pass dt { font-size: 12px }
+  .rank-pages { font-size: 11px }
+  .rank-pages button { padding-inline: 5px; font-size: 16px }
+}
+@media (max-width: 380px) {
+  .pilot-row canvas { display: none }
+  .pilot-row { font-size: 12px }
+}

@@ -18,11 +18,13 @@ function command([op, key, ...args]) {
       store.set(key, args[0]);
       return 'OK';
     case 'ZRANGE':
-      assert.match(key, /:all$/);
+      assert.match(key, /:all$|:alltime$|:week:\d{4}-\d{2}-\d{2}$/);
       return [...scores]
         .sort((a, b) => b[1] - a[1])
-        .slice(0, Number(args[1]) + 1)
+        .slice(Number(args[0]), Number(args[1]) + 1)
         .flat();
+    case 'ZCARD':
+      return scores.size;
     case 'ZSCORE':
       return scores.get(args[0]) ?? null;
     case 'ZCOUNT':
@@ -42,6 +44,7 @@ function command([op, key, ...args]) {
 const kv = require('../backend/kv');
 kv.kvCommand = command;
 kv.kvPipeline = (commands) => commands.map(command);
+kv.ensurePolderhopTotals = async () => {};
 kv.polderhopSave = (p) => {
  store.set('polderhop:purse:'+p.id,p.next);
  if(p.guest)store.delete('polderhop:purse:'+p.guest);
@@ -182,6 +185,10 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(daily.score, 700);
   assert.equal(daily.reward.bonus,0);
   assert.equal(daily.progress.coins,0);
+  const leaders = Array.from({length: 10}, (_, i) => hash('leader' + i));
+  for (const id of leaders) scores.set(id, 705);
+  assert.equal((await a.send('status')).posted.name, profile.name);
+  for (const id of leaders) scores.delete(id);
   assert.equal((await a.send('status')).progress.coins,0);
   const bought=await a.send('wear',{item:'melon',buy:true,cost:0});
   assert.equal(bought.progress.coins,0);
@@ -214,7 +221,9 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(again.progress.linkedPoints,undefined);
   assert.equal(again.progress.equipped.pilot,'daisy');
   assert.deepEqual(again.posted, claimed.posted);
-  assert.deepEqual((await b.send('board')).rows, [{ name: 'LeeMaaster', score: 700, place: 1, me: true }]);
+  const [pilot] = (await b.send('board')).rows;
+  assert.deepEqual(pilot, { name: 'LeeMaaster', score: 700, place: 1, me: true,
+    card: { days: 1, points: 700, best: 700, streak: 1, stars: 7, equipped: again.progress.equipped } });
   assert.equal(scores.size, 1);
   assert.equal(counts['score:700'], 1);
   await b.send('logout');
@@ -234,6 +243,38 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal(board.rows.length, 21);
   assert.equal(board.rows.at(-1).place, 27);
   assert.ok(board.rows.at(-1).me);
+  assert.equal(board.total, 27);
+  assert.ok(board.pinned);
+  const next = await third.send('board', { offset: 20 });
+  assert.deepEqual(next.rows.map(r => r.place), [2, 2, 2, 2, 2, 2, 27]);
+  assert.ok(!next.pinned);
+  const mini = await third.send('board', { compact: true });
+  assert.equal(mini.rows.length, 3);
+  assert.ok(!mini.rows.some(r => r.me));
+  assert.ok(!mini.rows[1].card);
+});
+
+test('all-time and weekly profiles share only public daily stats, never a guest wallet or account fields', async () => {
+  store.clear();
+  scores.clear();
+  const viewer = client(), account = hash('pilot'), guest = hash('device');
+  viewer.connect(account);
+  const card = { days: 3, best: 200, points: 400, streak: 2, stars: 1,
+    equipped: { pilot: 'daisy', balloon: 'tulip', basket: 'reed' } };
+  store.set(profileKey(account), JSON.stringify({ name: 'Piloot', credential: 'private' }));
+  store.set('polderhop:purse:a' + account, JSON.stringify({
+    dailyOnly: true, pilotStats: { ...card, dates: ['2026-12-30'], practice: 12 },
+    equipped: { ...card.equipped, hidden: true }, coins: 25, prizes: ['private'],
+  }));
+  scores.set('a' + account, 400);
+  const all = await viewer.send('board', { allTime: true });
+  assert.deepEqual(all.rows, [{ name: 'Piloot', score: 400, place: 1, me: true, card }]);
+  scores.set('g' + guest, 90);
+  const week = await viewer.send('board', { week: true });
+  assert.deepEqual(week.rows[0], all.rows[0]);
+  assert.deepEqual(week.rows[1], { name: guestName(guest, week.day), score: 90, place: 2, me: false });
+  store.clear();
+  scores.clear();
 });
 
 test('verified Supabase identity binds a guest flight to the account, resumes on a second device and blocks the old guest cookie', async t => {

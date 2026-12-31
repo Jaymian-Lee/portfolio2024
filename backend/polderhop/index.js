@@ -1,7 +1,7 @@
 'use strict';
 const { identity, accountAction, guestName, profileKey } = require('./identity');
 const { advance, preview, nonce, dayKey, closesAt, report, scaleFor } = require('./game');
-const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
+const { kvCommand, kvPipeline, polderhopCommit, ensurePolderhopTotals } = require('../kv');
 const { catalog, playerId, monday, prepare, inventory } = require('./progress');
 const authActions = ['begin', 'verify', 'logout', 'deleteProfile'];
 const hits = new Map();
@@ -20,46 +20,64 @@ async function getSeed() {
 }
 // The immutable player ID is ranked exactly once. Resolve the display name
 // separately, including guest finishes recorded before automatic listing.
-async function namesFor(day, ids) {
+async function publicPilots(day, ids, grouped) {
   if (!ids.length) return [];
-  const games = await kvPipeline(ids.map((id) => ['GET', 'polderhop:flight:' + day + ':daily:' + id]));
-  const records = games.map((raw) => raw && JSON.parse(raw));
-  const owners = [...new Set(records.map((g) => g?.owner).filter(Boolean))];
-  const profiles = owners.length ? await kvPipeline(owners.map((id) => ['GET', profileKey(id)])) : [];
-  const names = new Map(owners.map((id, i) => [id, profiles[i] && JSON.parse(profiles[i]).name]));
-  return records.map((g, i) => names.get(g?.owner) || g?.posted || guestName(ids[i], day));
-}
-async function weekNames(week, ids) {
-  if (!ids.length) return [];
-  const names = await kvPipeline(ids.map((id) => ['GET', profileKey(id.slice(1))]));
-  return ids.map((id, i) =>
-    id.startsWith('a') && names[i] ? JSON.parse(names[i]).name : guestName(id.slice(1), week),
+  const flights = grouped ? [] : await kvPipeline(
+    ids.map(id => ['GET', 'polderhop:flight:' + day + ':daily:' + id]),
   );
-}
-async function ranked(day, raw, player, labels = namesFor) {
-  const ids = raw.filter((_, i) => !(i % 2));
-  const names = await labels(day, ids);
-  let last, place;
-  return ids.map((id, i) => {
-    const score = Number(raw[2 * i + 1]);
-    if (last !== score) place = i + 1;
-    last = score;
-    return { name: names[i], score, place, me: id === player };
+  const records = flights.map(raw => raw && JSON.parse(raw));
+  const owners = ids.map((id, i) => grouped ? (id.startsWith('a') && id.slice(1)) : records[i]?.owner);
+  const accounts = [...new Set(owners.filter(Boolean))];
+  const data = accounts.length ? await kvPipeline(accounts.flatMap(id => [
+    ['GET', profileKey(id)], ['GET', 'polderhop:purse:a' + id],
+  ])) : [];
+  const pilots = new Map();
+  accounts.forEach((id, i) => {
+    const name = JSON.parse(data[2*i] || 'null')?.name;
+    if (!name) return;
+    const p = JSON.parse(data[2*i+1] || 'null');
+    const pilot = { name };
+    if (p?.dailyOnly && p.pilotStats?.days) {
+      // Whitelist game stats only. Never return the wallet, login ID or dated history.
+      const { days, points = 0, best = 0, streak = 0, stars = 0 } = p.pilotStats;
+      const { pilot: avatar, balloon, basket } = p.equipped || {};
+      pilot.card = { days, points, best, streak, stars, equipped: { pilot: avatar, balloon, basket } };
+    }
+    pilots.set(id, pilot);
+  });
+  return ids.map((id, i) => pilots.get(owners[i]) || {
+    name: records[i]?.posted || guestName(grouped ? id.slice(1) : id, day),
   });
 }
-async function leaderboard(day, all, player, labels = namesFor) {
-  const [raw, mine] = await kvPipeline([
-    ['ZRANGE', all, '0', '19', 'REV', 'WITHSCORES'],
+async function ranked(day, raw, player, grouped = false, offset = 0, first = 1) {
+  const ids = raw.filter((_, i) => !(i % 2));
+  const pilots = await publicPilots(day, ids, grouped);
+  let last, place = first;
+  return ids.map((id, i) => {
+    const score = Number(raw[2 * i + 1]);
+    if (i && last !== score) place = offset + i + 1;
+    last = score;
+    return { ...pilots[i], score, place, me: id === player };
+  });
+}
+async function leaderboard(day, all, player, body, grouped = false) {
+  const limit = body.compact === true ? 3 : 20;
+  const offset = Number.isSafeInteger(body.offset) && body.offset > 0 && body.offset < 1e9 ? body.offset : 0;
+  const [raw, mine, size] = await kvPipeline([
+    ['ZRANGE', all, String(offset), String(offset + limit - 1), 'REV', 'WITHSCORES'],
     ['ZSCORE', all, player],
+    ['ZCARD', all],
   ]);
-  const tail = mine != null && !raw.includes(player);
-  const [rows, count, fallback] = await Promise.all([
-    ranked(day, raw, player, labels),
-    tail ? kvPipeline([['ZCOUNT', all, '(' + mine, '+inf']]) : null,
-    tail ? labels(day, [player]) : null,
-  ]);
-  if (tail) rows.push({ place: Number(count[0]) + 1, name: fallback[0], score: Number(mine), me: true });
-  return { day, rows };
+  const tail = !body.compact && mine != null && !raw.includes(player);
+  // A tie may start on a previous page. Count strictly higher scores.
+  const counts = [];
+  if (offset && raw.length) counts.push(['ZCOUNT', all, '(' + raw[1], '+inf']);
+  if (tail) counts.push(['ZCOUNT', all, '(' + mine, '+inf']);
+  const ranks = counts.length ? await kvPipeline(counts) : [];
+  if (tail) raw.push(player, mine);
+  const rows = await ranked(day, raw, player, grouped, offset, Number(ranks[0] || 0) + 1);
+  if (tail) rows.at(-1).place = Number(ranks.at(-1)) + 1;
+  return { day, rows, total: Number(size), offset, limit, pinned: tail };
 }
 // Bind only a started flight. Looking at the board on another device must
 // never reserve the account's daily attempt or replace an earlier score.
@@ -102,9 +120,13 @@ async function run(user, body, now, hintOnly) {
     const s = await inventory(user, day, body.action === 'wear' ? body : null);
     return { ...s, catalog };
   }
+  if (body.action === 'board' && body.allTime) {
+    await ensurePolderhopTotals();
+    return leaderboard(day, 'polderhop:alltime', playerId(user), body, true);
+  }
   if (body.action === 'board' && body.week) {
     const week = monday(day, body.yesterday ? -1 : 0);
-    return leaderboard(week, 'polderhop:week:' + week, playerId(user), weekNames);
+    return leaderboard(week, 'polderhop:week:' + week, playerId(user), body, true);
   }
   if (body.action === 'board' && body.yesterday)
     day = new Date(Date.parse(day) - 86400000).toISOString().slice(0, 10);
@@ -112,7 +134,7 @@ async function run(user, body, now, hintOnly) {
   const mode = body.mode === 'practice' ? 'practice' : 'daily';
   const { player, saved } =
     mode === 'daily' || body.action === 'board' ? await dailyPlayer(prefix, user, body.action) : { player: user.device };
-  if (body.action === 'board') return leaderboard(day, prefix + 'all', player);
+  if (body.action === 'board') return leaderboard(day, prefix + 'all', player, body);
   const key = prefix + mode + ':' + player;
   const [firstRead, salt] = await Promise.all([
     saved === undefined ? kvCommand(['GET', key]) : saved,
@@ -179,7 +201,7 @@ async function run(user, body, now, hintOnly) {
         view.report = await stats(prefix, g, day, player);
         const mine = view.report.top.find((r) => r.me);
         view.posted = {
-          name: mine?.name || (await namesFor(day, [player]))[0],
+          name: mine?.name || (await publicPilots(day, [player]))[0].name,
           place: view.report.place,
           guest: !g.owner && !g.posted,
         };
