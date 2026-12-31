@@ -28,9 +28,23 @@ async function publicPilots(day, ids, grouped) {
   const records = flights.map(raw => raw && JSON.parse(raw));
   const owners = ids.map((id, i) => grouped ? (id.startsWith('a') && id.slice(1)) : records[i]?.owner);
   const accounts = [...new Set(owners.filter(Boolean))];
-  const data = accounts.length ? await kvPipeline(accounts.flatMap(id => [
+  // Resolve guest outfits in the same round trip. A removed account must
+  // never inherit the current outfit of another player on that device.
+  const guests = ids.map((id, i) => owners[i] ? null : grouped ? id : 'g' + id);
+  const guestIds = [...new Set(guests.filter(Boolean))];
+  const reads = accounts.flatMap(id => [
     ['GET', profileKey(id)], ['GET', 'polderhop:purse:a' + id],
-  ])) : [];
+  ]);
+  for (const id of guestIds) reads.push(['GET', 'polderhop:purse:' + id]);
+  const data = await kvPipeline(reads);
+  function outfit(p) {
+    if (!p?.equipped) return;
+    const { pilot, balloon, basket } = p.equipped;
+    return { pilot, balloon, basket };
+  }
+  const outfits = new Map(guestIds.map((id, i) => [
+    id, outfit(JSON.parse(data[2 * accounts.length + i] || 'null')),
+  ]));
   const pilots = new Map();
   accounts.forEach((id, i) => {
     const name = JSON.parse(data[2*i] || 'null')?.name;
@@ -40,13 +54,13 @@ async function publicPilots(day, ids, grouped) {
     if (p?.dailyOnly && p.pilotStats?.days) {
       // Whitelist game stats only. Never return the wallet, login ID or dated history.
       const { days, points = 0, best = 0, streak = 0, stars = 0 } = p.pilotStats;
-      const { pilot: avatar, balloon, basket } = p.equipped || {};
-      pilot.card = { days, points, best, streak, stars, equipped: { pilot: avatar, balloon, basket } };
-    }
+      pilot.card = { days, points, best, streak, stars, equipped: outfit(p) };
+    } else if (p?.equipped) pilot.equipped = outfit(p);
     pilots.set(id, pilot);
   });
   return ids.map((id, i) => pilots.get(owners[i]) || {
     name: records[i]?.posted || guestName(grouped ? id.slice(1) : id, day),
+    ...(outfits.get(guests[i]) && { equipped: outfits.get(guests[i]) }),
   });
 }
 async function ranked(day, raw, player, grouped = false, offset = 0, first = 1) {

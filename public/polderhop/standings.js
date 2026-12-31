@@ -7,19 +7,49 @@ const periods = {
 const fmt = n => n.toLocaleString('nl-NL');
 const medal = n => `<strong class="place podium-${n}">${n <= 3 ? n : '#' + n}</strong>`;
 
-export function scoreboards({ dialog, modal, standings, badge, dateLabel, escapeText }) {
+export function scoreboards({ dialog, modal, standings, badge, dateLabel, escapeText, ownOutfit, stock }) {
   const views = new Map();
   let current;
+  const outfit = row => (row.me && ownOutfit()) || row.card?.equipped || row.equipped || {};
+  const pilotAttrs = (source, i) => `data-action="pilotCard" data-view="${source}" data-index="${i}"`;
+  const face = '<canvas width="38" height="32" aria-hidden="true"></canvas>';
+  function flight(i) {
+    return `<button class="chart-pilot" ${pilotAttrs('finish', i)}><canvas width="64" height="80" aria-hidden="true"></canvas></button>`;
+  }
+  // Render once per unique outfit, reusing the same drawing in the graph and list.
+  function paint(root) {
+    const drawings = new Map();
+    for (const canvas of root.querySelectorAll('[data-action=pilotCard] canvas')) {
+      const { view, index } = canvas.parentElement.dataset;
+      const row = views.get(view).list[index];
+      const gear = outfit(row);
+      const key = [gear.pilot, gear.balloon, gear.basket].join('/');
+      let sprite = drawings.get(key);
+      if (!sprite) {
+        sprite = document.createElement('canvas');
+        sprite.width = 64;
+        sprite.height = 80;
+        paintPilot(sprite.getContext('2d'), 0.3, 'idle', 0, 0, gear);
+        drawings.set(key, sprite);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (canvas.width === 64) {
+        canvas.parentElement.setAttribute('aria-label', 'Vliegpas van ' + row.name);
+        ctx.drawImage(sprite, 0, 0);
+      } else ctx.drawImage(sprite, -14, -38);
+    }
+  }
   function rows(list, source = 'finish', period = 'today', offset = 0, pinned = false) {
     views.set(source, { list, period, offset });
-    return list.map(({ place, name, me, score, card }, i) => {
+    return list.map(({ place, name, me, score }, i) => {
       const mini = source === 'dock';
-      const attrs = `data-action="pilotCard" data-view="${source}" data-index="${i}"`;
-      const who = escapeText(name) + (me ? ' (jij)' : '');
+      const attrs = pilotAttrs(source, i);
+      const who = escapeText(name) + (me ? ' <small>(jij)</small>' : '');
       const style = 'pilot-row' + (me ? ' me' : '') + (place === 1 ? ' leading' : '');
-      if (mini) return `<div class="${style}">${medal(place)}<button ${attrs}>${who}</button><span>${score} pt</span></div>`;
+      if (mini) return `<div class="${style}">${medal(place)}<button ${attrs}>${face}<span>${who}</span></button><b>${score} pt</b></div>`;
       return `<button ${attrs} class="${style}${pinned && i === list.length - 1 ? ' pinned' : ''}">
-        ${medal(place)}${source === 'board' && card ? '<canvas width="42" height="28" aria-hidden="true"></canvas>' : ''}
+        ${medal(place)}${face}
         <span>${who}</span><b>${fmt(score)} pt</b><i aria-hidden="true">›</i></button>`;
     }).join('');
   }
@@ -43,6 +73,7 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
       target.innerHTML = data.rows?.length
         ? rows(data.rows.slice(0, 3), 'dock')
         : '<p>Vlieg jij als eerste?</p>';
+      paint(target);
     } catch {
       if (!target.children.length) target.innerHTML = '<p>Bekijk de dagstand ›</p>';
     }
@@ -73,12 +104,7 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
       target.innerHTML = `<div class="sub">${periodInfo(period, data.day)}</div>
         <div class="rank-caption">${fmt(total)} ${total === 1 ? 'speler' : 'spelers'}${total ? '<span>Tik op een naam voor de vliegpas</span>' : ''}</div>
         ${list.length ? rows(list, 'board', period, offset, data.pinned) : '<p>Nog geen scores voor deze periode.</p>'}${controls}`;
-      for (const canvas of target.querySelectorAll('canvas')) {
-        const { card } = list[canvas.parentNode.dataset.index];
-        const ctx = canvas.getContext('2d');
-        ctx.translate(-11, -40);
-        paintPilot(ctx, 0.3, 'idle', 0, 0, card.equipped);
-      }
+      paint(target);
       if (restore) {
         target.querySelector(`[data-index="${restore.index}"]`)?.focus({ preventScroll: true });
         modal.scrollTop = restore.scroll;
@@ -92,6 +118,10 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
     const { view, index } = button.dataset;
     const { list, period, offset } = views.get(view);
     const { name, score, place, card, me } = list[index];
+    const gear = outfit(list[index]);
+    const items = ['pilot', 'balloon', 'basket'].map(slot =>
+      stock()?.find(item => item.slot === slot && item.id === gear[slot])?.name,
+    ).filter(Boolean);
     current = { period, offset, index, scroll: modal.scrollTop, fromBoard: view === 'board' };
     const stats = card && [
       ['Dagvluchten', fmt(card.days)], ['Dagrecord', fmt(card.best) + ' pt'],
@@ -103,17 +133,37 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
         <div><h3>${escapeText(name)}${me ? ' (jij)' : ''}</h3>
         <span>${periods[period]}</span><strong>${medal(place)} ${fmt(score)} pt</strong></div>
       </div>
+      ${items.length ? `<div class="pass-outfit">${items.map(escapeText).join(' · ')}</div>` : ''}
       ${card ? `<dl>${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`
-        : '<p>Alleen de score van deze periode is zichtbaar. Gastnamen wisselen per dag of week.</p>'}
+        : '<p>Gastnamen wisselen per dag of week. Alleen de score van deze periode telt hier mee.</p>'}
       <button class="small" data-action="backBoard">‹ ${current.fromBoard ? 'Terug naar klassement' : 'Bekijk klassement'}</button>
     </div>`);
     modal.scrollTop = 0;
-    paintPilot(modal.querySelector('.public-pass canvas').getContext('2d'), 0.3, 'idle', 0, 0, card?.equipped);
+    greet(modal.querySelector('.public-pass canvas'), gear);
     modal.querySelector('[data-action=backBoard]').focus({ preventScroll: true });
   }
   return {
-    sign, rows, refresh, open, show,
+    sign, rows, refresh, open, show, paint, flight,
     back: () => open(current.period, current.offset, current.fromBoard && current),
     page: offset => open(views.get('board').period, offset),
   };
+}
+
+// Only the large pilot waves. Stop after the greeting or when the dialog closes.
+export function greet(canvas, gear) {
+  const ctx = canvas.getContext('2d');
+  const start = performance.now();
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let last = -Infinity;
+  function draw(now) {
+    if (!canvas.isConnected || !canvas.closest('dialog').open) return;
+    const age = (now - start) / 1400;
+    if (reduced || age >= 1) return paintPilot(ctx, 0.3, 'idle', 0, 0, gear);
+    if (now - last >= 60) {
+      paintPilot(ctx, age, 'wave', age, 0, gear);
+      last = now;
+    }
+    requestAnimationFrame(draw);
+  }
+  draw(start);
 }

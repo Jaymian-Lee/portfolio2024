@@ -8,7 +8,7 @@
   isolation: isolate;
   right: clamp(32px, 5vw, 125px);
   bottom: 17dvh;
-  width: clamp(211px, 19.5vw, 326px);
+  width: clamp(222px, 22vw, 350px);
   background: var(--board);
   border: 5px solid var(--wood);
   box-shadow: 0 -3px var(--rim), 0 0 0 3px var(--post), 0 5px 0 3px var(--post),
@@ -124,7 +124,9 @@
 .pilot-row.pinned { margin-top: 10px; border-top: 1px dashed var(--gold) }
 .pilot-row i { font: 24px/1 Pixel,monospace; color: var(--muted) }
 .pilot-row b { font-weight: normal; color: inherit; white-space: nowrap }
-.pilot-row canvas { image-rendering: pixelated; width: 42px; height: 28px }
+.pilot-row canvas { image-rendering: pixelated; flex: none; width: 38px; height: 32px }
+.pilot-row small, .summary aside .pilot-row small { display: inline; margin: 0; color: inherit; font: inherit }
+.dock-list canvas { width: 33px; height: 28px }
 .pilot-row span, .pilot-row button {
   min-width: 0;
   flex: 1;
@@ -135,7 +137,8 @@
 .pilot-row button {
   width: auto;
   pointer-events: auto;
-  display: block;
+  display: flex;
+  gap: 5px;
   padding: 0;
   min-height: 30px;
   border: 0;
@@ -149,7 +152,33 @@
   gap: 6px;
   min-height: clamp(36px, 4.5dvh, 44px);
 }
-.dock-list .pilot-row span { flex: none; color: var(--gold) }
+.dock-list .pilot-row b { color: var(--gold) }
+.pass-outfit {
+  color: var(--gold);
+  font-size: 13px;
+  text-align: center;
+  background: #10192f;
+  padding: 8px;
+  text-wrap: balance;
+}
+.prize-cup canvas { width: 80px; image-rendering: pixelated }
+.chart .flight-bars:has(.chart-pilot) { padding-top: 81px }
+.chart .chart-pilot, .chart .chart-pilot:hover {
+  display: flex;
+  margin: 2px auto 0;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  padding: 0;
+  width: 48px;
+  height: 52px;
+}
+.chart-pilot canvas { image-rendering: pixelated; width: 40px; height: 50px }
+@media (prefers-reduced-motion: no-preference) {
+  .pilot-row canvas, .chart-pilot canvas { transition: translate 150ms ease-out }
+  .pilot-row:is(:hover, :focus-within) canvas,
+  .chart-pilot:is(:hover, :focus-visible) canvas { translate: 0 -2px }
+}
 .place {
   display: inline-grid;
   place-items: center;
@@ -206,6 +235,8 @@
 @media (max-width: 1150px) {
   .score-dock { right: 3vw }
   .dock-list .pilot-row { padding-inline: 1px; gap: 4px }
+  .dock-list .pilot-row small { display: none }
+  .dock-list canvas { width: 29px; height: 24px }
 }
 @media (min-width: 800px) and (max-width: 929px) {
   .score-dock { width: min(212px, calc(50vw - 238px)); right: 26px; bottom: 18dvh }
@@ -213,6 +244,8 @@
   .dock-link .sprite { width: 21px; height: 21px }
   .dock-list .pilot-row { font-size: 11px }
   .dock-list .place { min-width: 25px }
+  .dock-list .pilot-row button { gap: 2px }
+  .dock-list canvas { width: 25px; height: 21px }
 }
 @media (max-width: 799px) {
   .score-dock {
@@ -239,7 +272,7 @@
 @media (max-width: 560px) {
   .tabs.periods { grid-template-columns: repeat(2,1fr) }
   .pilot-row { padding-inline: 3px; gap: 5px }
-  .pilot-row canvas { width: 30px; height: 20px }
+  .pilot-row canvas { width: 32px; height: 27px }
   .pass-sky { gap: 10px; padding: 10px }
   .public-pass dl div { padding: 9px 6px }
   .public-pass dt { font-size: 12px }
@@ -247,6 +280,6 @@
   .rank-pages button { padding-inline: 5px; font-size: 16px }
 }
 @media (max-width: 380px) {
-  .pilot-row canvas { display: none }
+  .pilot-row canvas { width: 27px; height: 23px }
   .pilot-row { font-size: 12px }
 }

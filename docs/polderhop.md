@@ -56,7 +56,7 @@ The daily leaderboard closes at Amsterdam midnight. Redis checks the deadline wh
 Run `node --test tests/polderhop*.test.cjs` to cover the game, accounts, guest transfer, purchases and bonuses.
 
 ### Public standings
-The home dock requests today's first three rows at low priority after status. The complete board uses pages of 20 and appends the viewer separately if needed. Equal scores share a place across page boundaries. Daily and weekly guest names stay scoped to the period. Public account cards include only the selected outfit and aggregate daily statistics.
+The home dock requests today's first three rows at low priority after status. The complete board uses pages of 20 and appends the viewer separately if needed. Equal scores share a place across page boundaries. Daily and weekly guest names stay scoped to the period. All players show their current pilot, balloon and basket. Only account cards include aggregate daily statistics.
 
 The first all-time read seeds `polderhop:alltime` from existing account wallets in small SCAN batches. Each batch reads and indexes current values atomically, then a completion marker prevents repeat scans. Wallet writes set the absolute daily-only point total in the same Redis script as the landing or guest merge. Older mixed practice wallets join after conversion on their next visit. Passkey profile deletion removes the indexed member.
 

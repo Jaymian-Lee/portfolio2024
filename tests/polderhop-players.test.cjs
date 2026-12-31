@@ -193,7 +193,9 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   const bought=await a.send('wear',{item:'melon',buy:true,cost:0});
   assert.equal(bought.progress.coins,0);
   assert.ok(bought.error);
-  assert.deepEqual((await b.send('board')).rows, [{ name: profile.name, score: 700, place: 1, me: false }]);
+  assert.deepEqual((await b.send('board')).rows, [
+    { name: profile.name, score: 700, place: 1, me: false, equipped: bought.progress.equipped },
+  ]);
   await a.send('publish', { name: 'Spoof' }, 400);
   const account = hash('test-public-key');
   store.set(profileKey(account), JSON.stringify({ name: 'LeeMaaster' }));
@@ -270,9 +272,14 @@ test('all-time and weekly profiles share only public daily stats, never a guest 
   const all = await viewer.send('board', { allTime: true });
   assert.deepEqual(all.rows, [{ name: 'Piloot', score: 400, place: 1, me: true, card }]);
   scores.set('g' + guest, 90);
+  store.set('polderhop:purse:g' + guest, JSON.stringify({
+    equipped: { ...card.equipped, hidden: true }, coins: 123, pending: { days: ['private'] },
+  }));
   const week = await viewer.send('board', { week: true });
   assert.deepEqual(week.rows[0], all.rows[0]);
-  assert.deepEqual(week.rows[1], { name: guestName(guest, week.day), score: 90, place: 2, me: false });
+  assert.deepEqual(week.rows[1], {
+    name: guestName(guest, week.day), score: 90, place: 2, me: false, equipped: card.equipped,
+  });
   store.clear();
   scores.clear();
 });

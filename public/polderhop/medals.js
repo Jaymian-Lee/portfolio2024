@@ -55,7 +55,7 @@ function meter(value, goal) {
 }
 export function portrait(p, ticket = false) {
   const recent = p?.medals?.find((m) => m.id === p.lastMedal);
-  if (!p?.medals) return ticket ? '<img src="balloon.webp" alt="">' : '<img src="frog.svg" alt="">';
+  if (!p?.equipped) return ticket ? '<img src="balloon.webp" alt="">' : '<img src="frog.svg" alt="">';
   return `<span class="portrait-frame"><canvas width="${ticket ? 64 : 42}" height="${ticket ? 80 : 28}" aria-label="Je profielfoto"></canvas>${recent ? medal(recent) : ''}</span>`;
 }
 export function flag(p) {

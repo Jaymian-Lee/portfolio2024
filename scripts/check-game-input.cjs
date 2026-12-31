@@ -23,7 +23,8 @@ async function run() {
       if (input.action === 'board') {
         const rows = Array.from({ length: 4 }, (_, i) => ({
           place: i + 1, name: i ? 'Gast ' + i : 'Testpiloot', score: 500 - i * 50,
-          card: i ? undefined : { days: 2, best: 500, points: 900, streak: 2, stars: 2, equipped: {} },
+          card: i ? undefined : { days: 2, best: 500, points: 900, streak: 2, stars: 2, equipped: { pilot: 'king' } },
+          equipped: i ? { pilot: ['koos', 'captain', 'pirate', 'wizard'][i] } : undefined,
         }));
         return res.status(200).json({ day: dayKey(now), rows, total: rows.length, limit: 20 });
       }
@@ -165,6 +166,9 @@ async function run() {
     await page.click('.dock-link');
     await page.waitForSelector('#rows .pilot-row');
     assert.equal(await page.locator('#rows .pilot-row').count(), 4);
+    const portraits = selector => page.locator(selector).evaluateAll(nodes => nodes.map(c => c.toDataURL()));
+    const allPilots = await portraits('#rows .pilot-row canvas');
+    assert.equal(new Set(allPilots).size, 4);
     await page.click('[data-period=alltime]');
     await page.locator('#rows .pilot-row').first().click();
     assert.match(await page.textContent('.public-pass'), /900 pt/);
@@ -174,6 +178,7 @@ async function run() {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForSelector('.dock-list button');
     assert.equal(await page.locator('.dock-list button').count(), 3);
+    assert.deepEqual(await portraits('.dock-list canvas'), allPilots.slice(0, 3));
     await page.locator('.dock-list button').first().click();
     assert.match(await page.textContent('.public-pass'), /Testpiloot/);
     assert.deepEqual(errors, []);

@@ -1,4 +1,4 @@
-import { scoreboards } from './standings.js';
+import { scoreboards, greet } from './standings.js';
 import { flightPass, activatePass } from './flightpass.js';
 import { portrait, flag, arrivalCard, animatePilot, openAlbum } from './medals.js';
 import { store, stall, earnings, drops, drop } from './shop.js';
@@ -163,7 +163,12 @@ let progress;
 let today = scenery(localDay()), motif;
 const react = pilotAnimator(koos, () => ({ ...progress?.equipped, motif }));
 function updateProgress(p) {
+  const changed = ['pilot', 'balloon', 'basket'].some(slot => p.equipped?.[slot] !== progress?.equipped?.[slot]);
   progress = p;
+  if (changed) {
+    resetBoards();
+    leaders.paint(main);
+  }
   queueMicrotask(showPrizes);
   const boat = $('.stall');
   if (boat) stall(progress, boat);
@@ -273,7 +278,10 @@ function fly(s, earned = 0) {
     pilot.append(b);
   }
 }
-const leaders = scoreboards({ dialog, modal, standings, badge, dateLabel, escapeText });
+const leaders = scoreboards({
+  dialog, modal, standings, badge, dateLabel, escapeText,
+  ownOutfit: () => progress?.equipped, stock: () => catalog,
+});
 function home() {
   cancelPreview();
   clearInterval(timer);
@@ -536,9 +544,9 @@ function details(r, i) {
 function columns(items, label) {
   items.sort((a, b) => a.points - b.points);
   const peak = Math.max(1, items.at(-1).points);
-  return `<ol class="flight-bars" aria-label="${label}">${items.map(({ points, value, name, note, mine }) =>
+  return `<ol class="flight-bars" aria-label="${label}">${items.map(({ points, value, name, note, mine, pilotIndex }) =>
     `<li${mine ? ' class="own-bar"' : ''}>
-      <div class="bar-track"><div class="bar-fill" style="height:${points / peak * 100}%"><b>${value}</b></div></div>
+      <div class="bar-track"><div class="bar-fill" style="height:${points / peak * 100}%"><b>${value}${pilotIndex == null ? '' : leaders.flight(pilotIndex)}</b></div></div>
       <span>${escapeText(name)}${mine && name !== 'Jij' ? ' · jij' : ''}</span>
       <em>${note}</em>
     </li>`).join('')}</ol>`;
@@ -577,7 +585,7 @@ function chart(report, score) {
   // The API only names the top ten. For larger groups use every occupied
   // score, including ties and players outside the leaderboard.
   const flights = top.length === total
-    ? top.map(r => ({ points: r.score, name: r.me ? 'Jij' : r.name, mine: r.me }))
+    ? top.map((r, pilotIndex) => ({ points: r.score, name: r.me ? 'Jij' : r.name, mine: r.me, pilotIndex }))
     : distribution.flatMap((count, i) => count ? [{
         points: i * 5, name: count + (count === 1 ? ' speler' : ' spelers'), mine: i * 5 === score,
       }] : []);
@@ -884,6 +892,7 @@ function finish(s) {
       <div class="top">${top.length ? leaders.rows(top) : d ? 'Nog geen scores geplaatst.' : 'Laden…'}</div>
       <div class="buttons">${btn('board', 'Klassement')}${d ? btn('refresh', 'Ververs') : btn('daily', daily?.phase === 'finish' ? 'Bekijk dagvlucht' : 'Dagvlucht', 'primary')}</div>
     </aside></div>`;
+  leaders.paint(main);
   showOwnBar(main.querySelector('aside'));
   // Build each answer comparison only when the question is first opened.
   main.querySelectorAll('.breakdown details').forEach((row, i) => {
@@ -898,7 +907,9 @@ function finish(s) {
     const target = $('.top');
     standings()
       .then((b) => {
-        if (target.isConnected) target.innerHTML = leaders.rows(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.';
+        if (!target.isConnected) return;
+        target.innerHTML = leaders.rows(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.';
+        leaders.paint(target);
       })
       .catch(() => (target.textContent = 'Laden mislukt.'));
   }
@@ -1004,13 +1015,14 @@ function showPrizes() {
       <strong>${drop} +${p.amount}</strong></li>`;
   }).join('');
   dialog('Gefeliciteerd!', `<div class="prizes">
-    <div class="prize-cup" aria-hidden="true">✦ ${badge('cup')} ✦</div>
+    <div class="prize-cup" aria-hidden="true">✦ ${badge('cup')}<canvas width="64" height="80"></canvas> ✦</div>
     <h3>${title}</h3><ul>${rows}</ul>
     <p>${total ? 'Je hebt <b>' + drops(total) + '</b> erbij!' : 'Je bonus is al uitbetaald.'}</p>
     <p>Nieuw saldo · ${drops(progress.coins)}</p>
     <button class="primary" type="button">Verder</button></div>`, 'cup');
   modal.scrollTop = 0;
   const done = $('.prizes button');
+  greet($('.prize-cup canvas'), progress.equipped);
   done.onclick = () => modal.close();
   done.focus({ preventScroll: true });
   const ids = prizes.map(p => p.id);
@@ -1082,7 +1094,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Je spelnaam en scores zijn openbaar. Met een account toon je ook je piloot, ballon, mand en dagvluchtstatistieken op je openbare vliegpas. Alle bewaarde dagpunten tellen voor het klassement aller tijden. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Je spelnaam, scores en de gedragen outfit van Koos zijn openbaar, ook als gast. Met een account toon je ook je dagvluchtstatistieken op je vliegpas. Alle bewaarde dagpunten tellen voor het klassement aller tijden. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : '') +
       '<a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">Privacy</a>',
   );
