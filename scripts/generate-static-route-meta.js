@@ -195,7 +195,7 @@ function createRouteHtml(source, route) {
   }
   html = html.replace('</head>', `    ${alternateLinks}\n    <script type="application/ld+json">${schema}</script>\n  </head>`);
   if (route.path === '/' || route.path === '/nl') {
-    html = html.replace('<head>', '<head><link rel="preload" as="image" href="/jay-portrait.webp" fetchpriority="high">');
+    html = html.replace('<head>', '<head><link rel="preload" as="image" href="/jay-portrait-288.webp" imagesrcset="/jay-portrait-288.webp 1x, /jay-portrait-540.webp 2x, /jay-portrait.webp 3x" fetchpriority="high">');
   }
   return html;
 }

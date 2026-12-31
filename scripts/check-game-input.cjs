@@ -12,7 +12,7 @@ const guess = require('../backend/wordlee/guess');
 async function run() {
   let game, checks = [], answers = 0, notices;
   const hints = [];
-  let todayReads = 0, boardDelay = 0;
+  let todayReads = 0, boardDelay = 0, holdStatus, releaseStatus;
   let delayedHint, releaseHint, delayedMove, releaseMove;
   const server = await createServer({
     dispatch: async (req, res) => {
@@ -23,8 +23,9 @@ async function run() {
       }
       if (req.query.path !== 'polderhop') return res.status(200).json({ entries: [], players: [] });
       const now = Date.now(), input = req.body;
-      if (input.action === 'board') {
-        if (!input.allTime && !input.yesterday && !input.week) {
+      let board;
+      if (input.action === 'board' || input.board) {
+        if (input.action === 'board' && !input.allTime && !input.yesterday && !input.week) {
           todayReads++;
           assert.ok(!input.compact);
           if (boardDelay) await new Promise(resolve => setTimeout(resolve, boardDelay));
@@ -34,14 +35,17 @@ async function run() {
           card: i ? undefined : { days: 2, best: 500, points: 900, streak: 2, stars: 2, equipped: { pilot: 'king' } },
           equipped: i ? { pilot: ['koos', 'captain', 'pirate', 'wizard'][i] } : undefined,
         }));
-        return res.status(200).json({ day: dayKey(now), rows, total: rows.length, limit: 20 });
+        board = { day: dayKey(now), rows, total: rows.length, limit: 20 };
+        if (input.action === 'board') return res.status(200).json(board);
       }
       if (notices && input.action === 'seenPrizes') {
         notices = notices.filter(p => !input.ids.includes(p.id));
         return res.status(200).json({ ok: true });
       }
       if (notices && input.action === 'status') {
+        if (holdStatus) await holdStatus;
         const { view } = advance(null, input, dayKey(now), 'test', 'daily', 'test', now);
+        view.board = board;
         view.profile = { signedIn: true, name: 'Testpiloot' };
         view.progress = { canEarn: true, equipped: {}, coins: 73, prizes: notices };
         return res.status(200).json(view);
@@ -62,6 +66,7 @@ async function run() {
         return res.status(200).json(advance(game, { action: 'status' }, dayKey(now), 'test', input.mode, 'test', now).view);
       }
       const { view, g } = advance(game, input, dayKey(now), 'test', input.mode, 'test', now);
+      if (board) view.board = board;
       if (input.known != null && view.phase !== 'finish') {
         view.historyFrom = input.known;
         view.history = view.history.slice(input.known);
@@ -204,9 +209,25 @@ async function run() {
     assert.equal(notices.length, 0);
     await page.click('.prizes button');
     const boardResponse = () => page.waitForResponse(r => r.url().endsWith('/api/polderhop') && r.request().postDataJSON()?.action === 'board');
-    const warmBoard = boardResponse();
+    const snapshot = await page.evaluate(() => JSON.parse(sessionStorage.getItem('ph:today:top3')));
+    assert.equal(snapshot.rows.length, 3);
+    assert.ok(snapshot.rows.every(row => !('me' in row) && !('card' in row)));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const readsBeforeReload = todayReads;
+    holdStatus = new Promise(resolve => { releaseStatus = resolve; });
+    const warmBoard = page.waitForResponse(r => r.url().endsWith('/api/polderhop') && r.request().postDataJSON()?.board);
     await page.reload();
+    await page.waitForSelector('.dock-list button');
+    assert.equal(await page.locator('.dock-list button').count(), 3);
+    await page.locator('.dock-link span:last-child').click();
+    await page.waitForSelector('dialog[open] #rows');
+    releaseStatus();
     await warmBoard;
+    await page.waitForSelector('#rows .pilot-row');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('.menu')?.textContent.includes('Testpiloot'));
+    assert.equal(todayReads, readsBeforeReload);
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForSelector('.stall');
     assert.equal(await page.locator('header #board, header [data-action=board]').count(), 0);
     assert.equal(await page.locator('[data-action=board]:visible').count(), 1);

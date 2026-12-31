@@ -9,7 +9,7 @@ import { panorama } from './sky.js';
 import { localDay, scenery } from './seasons.js';
 import { ribbon, tint } from './almanac.js';
 import { pilotAnimator } from './pilot.js';
-import { gameRequest } from './request.js';
+import { gameRequest, homeRequest } from './request.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
   modal = $('dialog'),
@@ -126,8 +126,34 @@ function toast(text) {
 }
 let catalog;
 const boards = new Map();
+const dockKey = 'ph:today:top3';
 function resetBoards() {
   boards.clear();
+  try { sessionStorage.removeItem(dockKey); } catch { /* Storage is optional. */ }
+}
+// A reload can paint the public sign immediately. Never persist the viewer
+// flag, account stats, wallet or the rest of the leaderboard.
+function dockSnapshot() {
+  try {
+    const data = JSON.parse(sessionStorage.getItem(dockKey));
+    const age = Date.now() - data?.at;
+    if (data?.day === localDay() && age >= 0 && age < 60000 &&
+        Array.isArray(data.rows) && data.rows.length <= 3 && data.rows.every(r =>
+          typeof r?.name === 'string' && Number.isInteger(r.place) && Number.isInteger(r.score)))
+      return data;
+    sessionStorage.removeItem(dockKey);
+  } catch { /* First visit or private browsing. */ }
+}
+function saveBoard(entry, data, period, offset) {
+  entry.data = data;
+  entry.until = performance.now() + (period === 'yesterday' || period === 'lastweek' ? 60000 : 10000);
+  if (period === 'today' && !offset && boards.get(boardKey(period, offset)) === entry) {
+    const rows = data.rows.slice(0, 3).map(({ name, place, score, equipped, card }) =>
+      ({ name, place, score, equipped: card?.equipped || equipped }));
+    try { sessionStorage.setItem(dockKey, JSON.stringify({ day: data.day, at: Date.now(), rows })); }
+    catch { /* Storage is optional. */ }
+  }
+  return data;
 }
 // The dock and the dialog share the first page. Keep snapshots in memory
 // only, scoped to this session and the Amsterdam day.
@@ -139,6 +165,10 @@ function cachedBoard(period, offset) {
     return { day: daily.day, rows: daily.report.top, total: daily.report.total, partial: true };
 }
 function standings(period = 'today', offset = 0, background = false) {
+  // An early tap can open the dialog while the initial request is still in
+  // flight. Wait for its page instead of starting a second guest session.
+  if (!state && busy) return startup.then(() => boards.get(boardKey(period, offset))?.data ||
+    api('board', { yesterday: false, week: false, offset: 0 }));
   const key = boardKey(period, offset);
   const yesterday = period === 'yesterday' || period === 'lastweek';
   const week = period === 'week' || period === 'lastweek';
@@ -148,11 +178,7 @@ function standings(period = 'today', offset = 0, background = false) {
   if (boards.size >= 24 && !boards.has(key)) boards.delete(boards.keys().next().value);
   boards.set(key, entry);
   entry.pending = api('board', { yesterday, week, allTime: period === 'alltime', offset, background })
-    .then(data => {
-      entry.data = data;
-      entry.until = performance.now() + (yesterday ? 60000 : 10000);
-      return data;
-    })
+    .then(data => saveBoard(entry, data, period, offset))
     .finally(() => { entry.pending = null; });
   return entry.pending;
 }
@@ -165,7 +191,8 @@ async function api(action, extra = {}, abort) {
   return response;
 }
 // Start the session while the first frame is built.
-const startup = api('status', { stock: true });
+const startup = window.polderhopHome || homeRequest();
+delete window.polderhopHome;
 const pilot = $('#pilot');
 const koos = $('#koos');
 let progress;
@@ -319,6 +346,7 @@ function home() {
   animatePilot(progress);
   fly({ score: 0 });
   if (daily) leaders.refresh();
+  else leaders.paintDock(dockSnapshot());
   queueMicrotask(showPrizes);
 }
 const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][tier(points)];
@@ -824,6 +852,7 @@ async function account(action, fields) {
       await accountRequest(action === 'register' ? 'register' : 'login', fields);
     } else if (action === 'logout' && daily?.profile?.provider === 'supabase') {
       await accountRequest('logout');
+      resetBoards();
       location.reload();
       return;
     } else {
@@ -873,6 +902,7 @@ async function account(action, fields) {
 }
 
 function finish(s) {
+  const practiceBoard = mode === 'practice' && cachedBoard('today', 0);
   const { total, best, percent, place, top = [] } = s.report,
     d = mode === 'daily';
   const comparison =
@@ -895,7 +925,8 @@ function finish(s) {
       <p class="comparison">${d ? comparison : 'Alleen voor Proefpiloot. Je dagscore, record en klassement blijven gelijk.'}</p>
       ${d ? chart(s.report, s.score) : ''}
       <h3>Top 10 vandaag ${d ? '<span>Dagrecord ' + best + ' pt</span>' : ''}</h3>
-      <div class="top">${top.length ? leaders.rows(top) : d ? 'Nog geen scores geplaatst.' : 'Laden…'}</div>
+      <div class="top">${practiceBoard ? leaders.rows(practiceBoard.rows.slice(0, 10)) || 'Nog geen scores geplaatst.'
+        : top.length ? leaders.rows(top) : d ? 'Nog geen scores geplaatst.' : 'Laden…'}</div>
       <div class="buttons">${btn('board', 'Klassement')}${d ? btn('refresh', 'Ververs') : btn('daily', daily?.phase === 'finish' ? 'Bekijk dagvlucht' : 'Dagvlucht', 'primary')}</div>
     </aside></div>`;
   leaders.paint(main);
@@ -913,17 +944,29 @@ function finish(s) {
     const target = $('.top');
     standings()
       .then((b) => {
-        if (!target.isConnected) return;
+        if (!target.isConnected || practiceBoard === b || target.matches(':focus-within')) return;
         target.innerHTML = leaders.rows(b.rows.slice(0, 10)) || 'Nog geen scores geplaatst.';
         leaders.paint(target);
       })
-      .catch(() => (target.textContent = 'Laden mislukt.'));
+      .catch(() => { if (!practiceBoard) target.textContent = 'Laden mislukt.'; });
   }
   animatePilot(progress, s.advances, effect);
   offerProfile(s);
   if (s.feedback?.error) toast(s.feedback.error);
 }
-let queuedMode, queuedAnswer;
+let queuedMode, queuedAnswer, reportUntil = 0;
+function openDaily() {
+  mode = 'daily';
+  // Only a completed, read-only report can be re-opened locally. Resuming a
+  // timed question always checks the server clock.
+  if (daily?.phase !== 'finish' || daily.day !== localDay() || performance.now() >= reportUntil)
+    return send('start');
+  state = daily;
+  world.className = 'final';
+  fly(daily);
+  finish({ ...daily, advances: undefined });
+  window.scrollTo(0, 0);
+}
 async function send(action, extra = {}, initial = null) {
   if (busy) return;
   cancelPreview();
@@ -947,16 +990,26 @@ async function send(action, extra = {}, initial = null) {
       api(action === 'refresh' ? 'status' : action, {
         turn: prev?.turn, ...(compact && { known: prev.history.length }), ...extra,
       }));
+    if (initial && s.catalog) catalog = s.catalog;
     if (s.historyFrom !== undefined) {
       s.history = prev.history.concat(s.history);
       s.profile = prev.profile;
     }
     if (s.day !== prev?.day || (mode === 'daily' && s.phase === 'finish')) resetBoards();
+    if (s.board?.day === localDay()) {
+      const entry = {};
+      boards.set(boardKey('today', 0), entry);
+      saveBoard(entry, s.board, 'today', 0);
+      delete s.board;
+    }
     state = s;
     if (s.progress) {
       progress = s.progress;
     }
-    if (mode === 'daily') daily = s;
+    if (mode === 'daily') {
+      daily = s;
+      reportUntil = s.phase === 'finish' ? performance.now() + 10000 : 0;
+    }
     if (today.day !== s.day) {
       today = scenery(s.day);
       decorate(today);
@@ -1006,9 +1059,13 @@ async function send(action, extra = {}, initial = null) {
       queued.input.form.requestSubmit();
     if (initial && queuedMode) {
       main.querySelector('[aria-busy]')?.removeAttribute('aria-busy');
-      mode = queuedMode;
+      const requested = queuedMode;
       queuedMode = null;
-      send('start', { reset: mode === 'practice' });
+      if (requested === 'daily') openDaily();
+      else {
+        mode = 'practice';
+        send('start', { reset: true });
+      }
     }
     showPrizes();
   }
@@ -1154,6 +1211,10 @@ document.addEventListener('click', (e) => {
   const button = e.target.closest('[data-action]');
   if (!button) return;
   if (busy) {
+    if (!state && !queuedMode && button.dataset.action === 'board') {
+      board();
+      return;
+    }
     if (!state && !queuedMode && ['daily', 'practice'].includes(button.dataset.action)) {
       queuedMode = button.dataset.action;
       button.setAttribute('aria-busy', 'true');
@@ -1167,8 +1228,7 @@ document.addEventListener('click', (e) => {
       window.scrollTo(0, 0);
       break;
     case 'daily':
-      mode = 'daily';
-      send('start');
+      openDaily();
       break;
     case 'practice':
       mode = 'practice';

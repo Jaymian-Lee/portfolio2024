@@ -17,17 +17,26 @@ function emit(ext, source) {
   writeFileSync(join(root, name + '.br'), brotliCompressSync(source));
   return name;
 }
-async function build() {
+async function bundleModule(entry, format = 'es') {
   const bundle = await rollup({
-    input: join(root, 'app.js'),
+    input: join(root, entry),
     onwarn(warning) {
       throw Error(warning.message);
     },
   });
-  const { output } = await bundle.generate({ format: 'es' });
+  const { output } = await bundle.generate({ format });
   await bundle.close();
   if (output.length !== 1) throw Error('Expected one Polderhop entry');
-  const js = emit('js', (await minify(output[0].code, { module: true })).code);
+  return (await minify(output[0].code, { module: format === 'es' })).code;
+}
+async function build() {
+  const startup = await bundleModule('startup.js', 'iife');
+  const js = emit('js', await bundleModule('app.js'));
+  // The small Koos on portfolio pages previously fetched pilot and outfits
+  // in series. It needs no game state or API calls.
+  const sprite = await bundleModule('pilot.js');
+  writeFileSync(join(root, 'pilot.js'), sprite);
+  writeFileSync(join(root, 'pilot.js.br'), brotliCompressSync(sprite));
   const entry = join(root, 'index.html');
   let html = readFileSync(entry, 'utf8');
   const styles = [];
@@ -44,10 +53,12 @@ async function build() {
   html = html.replace(/<link rel="preload" href="pixel\.woff2"[^>]+>/, '');
   const css = emit('css', cssText);
   const code = readFileSync(join(root, js), 'utf8');
-  if (/<\/(script|style)\b/i.test(code + styles.join(''))) throw Error('Unsafe inline game asset');
+  if (/<\/(script|style)\b/i.test(startup + code + styles.join(''))) throw Error('Unsafe inline game asset');
   const sheet = '<style data-href="' + css + '">' + cssText + '</style>';
   const moduleTag = '<script type="module" data-src="' + js + '">' + code + '</script>';
-  writePage(entry, html.replace(script, () => sheet + moduleTag));
+  writePage(entry, html
+    .replace('</title>', () => '</title><script>' + startup + '</script>')
+    .replace(script, () => sheet + moduleTag));
 }
 build().catch((err) => {
   console.error(err);

@@ -24,6 +24,10 @@ async function prepare(t) {
     'static/css/42.56789abc.chunk.css': 'style',
     'static/css/42.56789abc.chunk.css.br': 'compressed style',
     'static/js/app.js': 'unversioned',
+    'polderhop/pilot.js': 'sprite',
+    'polderhop/pilot.js.br': 'compressed sprite',
+    'polderhop/badges.svg': 'badges',
+    'polderhop/badges.svg.br': 'compressed badges',
     'static/demo.mp4': '1234567890'
   })) {
     const target = join(temp, file);
@@ -64,6 +68,12 @@ test('Vercel rewrite, 404, locale redirect, static HEAD and byte-range contracts
     assert.equal((await app.call(file, { headers: { 'Accept-Encoding': 'br;q=0' } })).headers['content-encoding'], undefined);
   }
   assert.doesNotMatch((await app.call('/static/js/app.js')).headers['cache-control'], /immutable/);
+  for (const [file, body] of [['pilot.js', 'compressed sprite'], ['badges.svg', 'compressed badges']]) {
+    const asset = await app.call('/polderhop/' + file, { headers: { 'Accept-Encoding': 'br' } });
+    assert.equal(asset.text, body);
+    assert.equal(asset.headers['content-encoding'], 'br');
+    assert.doesNotMatch(asset.headers['cache-control'], /immutable/);
+  }
   const a = await app.call('/api/health?path=wrong&path=wrong2&k=1&k=2&k[x]=3');
   assert.deepEqual(a.json().query, { path: 'health', k: ['1', '2'], 'k[x]': '3' });
   assert.equal((await app.call('/api?path=health')).json().query.path, 'health');

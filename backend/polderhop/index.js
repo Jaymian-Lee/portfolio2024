@@ -63,15 +63,13 @@ async function publicPilots(day, ids, grouped) {
     ...(outfits.get(guests[i]) && { equipped: outfits.get(guests[i]) }),
   });
 }
-async function ranked(day, raw, player, grouped = false, offset = 0, first = 1) {
-  const ids = raw.filter((_, i) => !(i % 2));
-  const pilots = await publicPilots(day, ids, grouped);
+function rankRows(raw, player, pilots, offset, first) {
   let last, place = first;
-  return ids.map((id, i) => {
+  return pilots.map((pilot, i) => {
     const score = Number(raw[2 * i + 1]);
     if (i && last !== score) place = offset + i + 1;
     last = score;
-    return { ...pilots[i], score, place, me: id === player };
+    return { ...pilot, score, place, me: raw[2 * i] === player };
   });
 }
 async function leaderboard(day, all, player, body, grouped = false) {
@@ -82,14 +80,20 @@ async function leaderboard(day, all, player, body, grouped = false) {
     ['ZSCORE', all, player],
     ['ZCARD', all],
   ]);
-  const tail = !body.compact && mine != null && !raw.includes(player);
+  return rankPage({ day, all, player, grouped, offset, limit, raw, mine, size });
+}
+async function rankPage({ day, all, player, grouped = false, offset = 0, limit = 20, raw, mine, size }) {
+  const tail = limit === 20 && mine != null && !raw.includes(player);
   // A tie may start on a previous page. Count strictly higher scores.
   const counts = [];
   if (offset && raw.length) counts.push(['ZCOUNT', all, '(' + raw[1], '+inf']);
   if (tail) counts.push(['ZCOUNT', all, '(' + mine, '+inf']);
-  const ranks = counts.length ? await kvPipeline(counts) : [];
   if (tail) raw.push(player, mine);
-  const rows = await ranked(day, raw, player, grouped, offset, Number(ranks[0] || 0) + 1);
+  const [ranks, pilots] = await Promise.all([
+    counts.length ? kvPipeline(counts) : [],
+    publicPilots(day, raw.filter((_, i) => !(i % 2)), grouped),
+  ]);
+  const rows = rankRows(raw, player, pilots, offset, Number(ranks[0] || 0) + 1);
   if (tail) rows.at(-1).place = Number(ranks.at(-1)) + 1;
   return { day, rows, total: Number(size), offset, limit, pinned: tail };
 }
@@ -197,11 +201,18 @@ async function run(user, body, now, hintOnly) {
       if (saved === -1) return run(user, { action: 'status' }, Date.now(), false);
       if (!saved) continue;
     }
+    // Load the home page in one HTTP round trip. A completed flight already
+    // reads the leaders for its report, so reuse that query below.
+    const home = body.action === 'status' && body.board === true && mode === 'daily';
+    const firstPage = home && view.phase !== 'finish'
+      ? leaderboard(day, prefix + 'all', player, {}).catch(() => null)
+      : null;
     if (purse) {
       view.progress = purse.progress;
       view.advances = purse.advances;
     } else if (body.action === 'status' || body.action === 'start' || view.phase === 'finish')
       view.progress = (await inventory(user, day)).progress;
+    if (firstPage) view.board = await firstPage;
     if (body.action === 'status' && body.stock === true) view.catalog = catalog;
     if (compact) {
       view.historyFrom = body.known;
@@ -223,8 +234,10 @@ async function run(user, body, now, hintOnly) {
         : g.reward;
       if (mode === 'practice') view.report = report(g);
       else {
-        view.report = await stats(prefix, g, day, player);
-        const mine = view.report.top.find((r) => r.me);
+        const statsPage = await stats(prefix, g, day, player, home);
+        view.report = statsPage.report;
+        if (home) view.board = statsPage.board;
+        const mine = (view.board?.rows || view.report.top).find((r) => r.me);
         view.posted = {
           name: mine?.name || (await publicPilots(day, [player]))[0].name,
           place: view.report.place,
@@ -307,7 +320,7 @@ module.exports = async function polderhop(req, res) {
     return res.status(503).json({ error: 'Tijdelijk niet beschikbaar' });
   }
 };
-async function stats(prefix, g, day, player) {
+async function stats(prefix, g, day, player, includePage) {
   const all = prefix + 'all';
   const size = (scaleFor(g).at(-1) * g.ids.length) / 5 + 1;
   // New flights count scores atomically with answers. Earlier days only
@@ -315,9 +328,11 @@ async function stats(prefix, g, day, player) {
   const histogram = g.scoring === 2;
   const [raw, leaders, ...buckets] = await kvPipeline([
     ['HGETALL', prefix + 'counts'],
-    ['ZRANGE', all, '0', '9', 'REV', 'WITHSCORES'],
+    ['ZRANGE', all, '0', includePage ? '19' : '9', 'REV', 'WITHSCORES'],
+    ...(includePage ? [['ZSCORE', all, player], ['ZCARD', all]] : []),
     ...Array.from({ length: histogram ? 0 : size }, (_, i) => ['ZCOUNT', all, String(i * 5), String(i * 5)]),
   ]);
+  const [mine, sizeOfBoard] = includePage ? buckets.splice(0, 2) : [];
   const counts = Array.isArray(raw)
     ? Object.fromEntries(Array.from({ length: raw.length / 2 }, (_, i) => [raw[2 * i], raw[2 * i + 1]]))
     : raw || {};
@@ -329,7 +344,11 @@ async function stats(prefix, g, day, player) {
   const info = report(g, counts, total, lower, Math.max(0, distribution.findLastIndex(Boolean) * 5), day);
   info.distribution = distribution;
   info.place = total - lower - distribution[g.score / 5] + 1;
-  info.top = await ranked(day, leaders, player);
+  const board = includePage
+    ? await rankPage({ day, all, player, raw: leaders, mine, size: sizeOfBoard })
+    : null;
+  info.top = board ? board.rows.slice(0, 10)
+    : rankRows(leaders, player, await publicPilots(day, leaders.filter((_, i) => !(i % 2)), false), 0, 1);
   info.leader = info.top[0];
-  return info;
+  return { report: info, board };
 }

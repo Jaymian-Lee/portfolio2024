@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import FloatingUtilityBar from './components/FloatingUtilityBar';
 import AnimatedIcon from './components/AnimatedIcon';
+import NearbyImage from './components/NearbyImage';
 import Seo from './components/Seo';
 import { createItemListSchema, createPersonSchema, createProfessionalServiceSchema, createWebPageSchema, createWebsiteSchema, siteSeo } from './data/seo';
 import { getProjectCasePath, getProjectCase } from './data/projectCases';
@@ -253,6 +254,7 @@ const projects = projectData
     return {
       ...project,
       image: caseStudy?.preview || caseStudy?.backdrop || caseStudy?.image || project.image,
+      previewWidth: caseStudy?.previewWidth,
       logo: caseStudy ? caseStudy.logo : project.logo,
       monogram: caseStudy?.monogram || project.monogram,
       summary: caseStudy?.en.intro || project.summary,
@@ -292,20 +294,10 @@ const education = [
   { school: 'VISTA college', nl: 'Applicatie- & mediaontwikkelaar · MBO 4', en: 'Application & media developer · MBO 4', period: 'Sep 2019 - Jul 2022' }
 ];
 
-// Browser lazy loading can fetch several screens ahead on fast connections.
-// Keep the layout, but request screenshots only as their cards approach.
-function ProjectShot({ src, first }) {
-  const ref = React.useRef(null);
-  const [visible, setVisible] = useState(first || typeof IntersectionObserver === 'undefined');
-  useEffect(() => {
-    if (visible) return undefined;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) setVisible(true);
-    }, { rootMargin: '260px' });
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [visible]);
-  return <img ref={ref} className="project-shot" src={visible ? src : undefined} alt="" decoding="async" />;
+function ProjectShot({ src, width }) {
+  const srcSet = width ? src.replace('.webp', '-480.webp') + ' 480w, ' + src + ' ' + width + 'w' : undefined;
+  return <NearbyImage className="project-shot" src={src} srcSet={srcSet}
+    sizes="(max-width: 840px) 100vw, (max-width: 1800px) 26vw, 480px" alt="" />;
 }
 
 function App() {
@@ -398,7 +390,7 @@ function App() {
           </div>
 
           <div className="portrait-orbit">
-            <img src="/jay-portrait.webp" alt={isNl ? 'Portret van Jaymian-Lee Reinartz, full-stack developer' : 'Portrait of Jaymian-Lee Reinartz, full-stack developer'} width="1066" height="1600" fetchpriority="high" />
+            <img src="/jay-portrait-288.webp" srcSet="/jay-portrait-288.webp 1x, /jay-portrait-540.webp 2x, /jay-portrait.webp 3x" alt={isNl ? 'Portret van Jaymian-Lee Reinartz, full-stack developer' : 'Portrait of Jaymian-Lee Reinartz, full-stack developer'} width="1066" height="1600" fetchpriority="high" />
           </div>
 
           <div className="identity-copy">
@@ -458,7 +450,7 @@ function App() {
               key="work"
             >
           <div className="project-list">
-            {activeProjects.map((project, index) => (
+            {activeProjects.map((project) => (
               <article
                 className={`project-entry tone-${project.tone}`}
                 key={project.name}
@@ -466,7 +458,7 @@ function App() {
               >
                 {project.slug ? (
                   <Link className="project-visual" to={projectLink(project.slug, language)} aria-label={project.slug === 'polderhop' ? getProjectCase(project.slug)[language].visit : `${isNl ? 'Bekijk' : 'View'} ${project.name}`}>
-                    {project.image && <ProjectShot src={project.image} first={index === 0} />}
+                    {project.image && <ProjectShot src={project.image} width={project.previewWidth} />}
                     <span className="project-logo" aria-hidden="true">
                       {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
                     </span>
@@ -475,7 +467,7 @@ function App() {
                   </Link>
                 ) : (
                   <div className="project-visual" aria-hidden="true">
-                    {project.image && <ProjectShot src={project.image} first={index === 0} />}
+                    {project.image && <ProjectShot src={project.image} width={project.previewWidth} />}
                     <span className="project-logo">
                       {project.logo ? <img src={project.logo} alt="" loading="lazy" /> : <span className="project-monogram">{project.monogram}</span>}
                     </span>

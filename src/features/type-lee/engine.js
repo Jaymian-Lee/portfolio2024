@@ -76,11 +76,20 @@ export const normalize = (text, lazy = false) => lazy ? text.normalize('NFD').re
 export const equivalent = (actual, expected, lazy = false) => normalize(actual, lazy) === normalize(expected, lazy);
 export const newRun = (words) => ({ words, entries: [], current: '', status: 'ready', startedAt: null, elapsed: 0, presses: 0, correctPresses: 0, errors: 0, combo: 0, maxCombo: 0, hearts: 3, samples: [], mistakes: {}, touchedError: false, failed: false, reason: '' });
 
-export function metrics(run, lazy = false) {
-  const seconds = Math.max(.001, run.elapsed);
-  let correct = 0, incorrect = 0, extra = 0, missed = 0, correctWordChars = 0;
-  run.entries.forEach((entry, index) => {
+// Entries are immutable between spaces. Keep their totals across keystrokes
+// and timer ticks without retaining finished sessions or changing saved data.
+const submitted = new WeakMap();
+function submittedTotals(run, lazy, previous) {
+  const cached = submitted.get(run.entries);
+  if (cached?.words === run.words && cached.lazy === lazy) return cached;
+  const prior = previous && submitted.get(previous.entries);
+  const extend = prior && prior.words === previous.words && prior.lazy === lazy;
+  let { correct, incorrect, extra, missed, correctWordChars, rawChars } = extend ? prior :
+    { correct: 0, incorrect: 0, extra: 0, missed: 0, correctWordChars: 0, rawChars: 0 };
+  for (let index = extend ? previous.entries.length : 0; index < run.entries.length; index++) {
+    const entry = run.entries[index];
     const target = run.words[index] ?? entry;
+    rawChars += entry.length + 1;
     if (equivalent(entry, target, lazy)) correctWordChars += target.length + 1;
     for (let i = 0; i < Math.max(entry.length, target.length); i++) {
       if (i >= entry.length) missed++;
@@ -89,7 +98,15 @@ export function metrics(run, lazy = false) {
       else incorrect++;
     }
     correct++; // submitted spaces
-  });
+  }
+  const totals = { words: run.words, lazy, correct, incorrect, extra, missed, correctWordChars, rawChars };
+  submitted.set(run.entries, totals);
+  return totals;
+}
+
+export function metrics(run, lazy = false) {
+  const seconds = Math.max(.001, run.elapsed);
+  let { correct, incorrect, extra, missed, correctWordChars, rawChars } = submittedTotals(run, lazy);
   const target = run.words[run.entries.length] ?? run.current;
   for (let i = 0; i < run.current.length; i++) {
     if (i >= target.length) extra++;
@@ -98,7 +115,7 @@ export function metrics(run, lazy = false) {
   }
   if (equivalent(run.current, target, lazy)) correctWordChars += run.current.length;
   else { for (let i = 0; i < Math.min(run.current.length, target.length) && equivalent(run.current[i], target[i], lazy); i++) correctWordChars++; }
-  const rawChars = run.entries.reduce((sum, word) => sum + word.length + 1, 0) + run.current.length;
+  rawChars += run.current.length;
   const rates = run.samples.map(s => s.burst);
   const average = rates.reduce((a, b) => a + b, 0) / Math.max(1, rates.length);
   const deviation = Math.sqrt(rates.reduce((sum, n) => sum + (n - average) ** 2, 0) / Math.max(1, rates.length));
@@ -123,6 +140,7 @@ export function typeCharacter(run, char, settings, now) {
     const mistakes = { ...run.mistakes };
     if (!valid && target) mistakes[target] = (mistakes[target] || 0) + 1;
     next = { ...next, entries: [...run.entries, run.current], words: zen ? [...run.words, run.current] : run.words, current: '', combo, maxCombo: Math.max(run.maxCombo, combo), mistakes, touchedError: false, hearts: settings.mode === 'survival' && !valid ? run.hearts - 1 : run.hearts };
+    submittedTotals(next, settings.lazy, run);
     if (next.hearts <= 0) return fail(next, 'hearts');
     if (!zen && next.entries.length >= next.words.length) return { ...next, status: 'finished' };
     return next;
@@ -165,7 +183,7 @@ export function tick(run, settings, now) {
   if (Math.floor(elapsed) > (run.samples.at(-1)?.second || 0)) {
     const stat = metrics(next, settings.lazy);
     const previousChars = run.samples.at(-1)?.chars || 0;
-    const chars = run.entries.reduce((sum, word) => sum + word.length + 1, 0) + run.current.length;
+    const chars = submittedTotals(run, settings.lazy).rawChars + run.current.length;
     next.samples = [...run.samples, { second: Math.floor(elapsed), wpm: stat.wpm, raw: stat.raw, burst: Math.max(0, chars - previousChars) * 12, errors: run.errors - (run.samples.at(-1)?.totalErrors || 0), totalErrors: run.errors, chars }];
     if (elapsed >= 5 && settings.minAccuracy > stat.accuracy) return fail(next, 'accuracy');
     if (elapsed >= 5 && settings.minWpm > stat.wpm) return fail(next, 'speed');

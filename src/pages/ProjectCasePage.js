@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AnimatedIcon from '../components/AnimatedIcon';
+import NearbyImage from '../components/NearbyImage';
 import FloatingUtilityBar from '../components/FloatingUtilityBar';
 import Seo from '../components/Seo';
 import { projectLink } from '../utils/projectLink';
@@ -168,7 +169,7 @@ export default function ProjectCasePage() {
             </header>
             {project.gallery.map((shot) => <figure key={shot.image}>
               <a className="case-gallery-image" href={shot.image} target="_blank" rel="noreferrer" aria-label={`${isNl ? 'Bekijk afbeelding op volledig formaat' : 'View full-size image'}: ${shot[language] || shot.en}`}>
-                <img src={shot.preview || shot.image} alt={shot[language] || shot.en} width={shot.width} height={shot.height} loading="lazy" />
+                <NearbyImage src={shot.preview || shot.image} alt={shot[language] || shot.en} width={shot.width} height={shot.height} />
               </a>
               <figcaption><span>{shot[language] || shot.en}</span>{shot.source && <a className="case-gallery-source" href={shot.source} target="_blank" rel="noreferrer">{isNl ? 'Bekijk bron' : 'View source'} <AnimatedIcon name="arrow-right" size={14} /></a>}</figcaption>
             </figure>)}

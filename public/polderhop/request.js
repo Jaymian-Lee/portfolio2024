@@ -14,6 +14,10 @@ function waitToRetry() {
   });
 }
 
+export function homeRequest() {
+  return gameRequest({ action: 'status', mode: 'daily', stock: true, board: true });
+}
+
 // Only repeat reads and turn-bound moves. The server consumes a turn once,
 // so a lost response after a commit returns the saved result on the retry.
 export async function gameRequest(data, abort) {

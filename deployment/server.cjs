@@ -134,7 +134,7 @@ async function createServer({ build = path.resolve(__dirname, '../build'),
       res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
     } else if (/^\.(?:webp|woff2|svg|png|jpg|ico)$/.test(type))
       res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
-    if (hashed || type === '.html') {
+    if (hashed || type === '.html' || relative === 'polderhop/pilot.js' || type === '.svg') {
       res.setHeader('Vary', 'Accept-Encoding');
       const br = (req.headers['accept-encoding'] || '').split(',').some(token =>
         /^br(?:\s*;\s*q=(?:1(?:\.0+)?|0?\.\d*[1-9]\d*))?$/i.test(token.trim()));

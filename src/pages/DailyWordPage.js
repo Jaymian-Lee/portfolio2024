@@ -50,8 +50,8 @@ const levenshteinDistance = (a, b) => {
   if (!a.length) return b.length;
   if (!b.length) return a.length;
 
-  const previous = new Array(b.length + 1).fill(0).map((_, i) => i);
-  const current = new Array(b.length + 1).fill(0);
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  let current = new Array(b.length + 1);
 
   for (let i = 1; i <= a.length; i += 1) {
     current[0] = i;
@@ -63,7 +63,9 @@ const levenshteinDistance = (a, b) => {
         previous[j - 1] + cost
       );
     }
-    for (let j = 0; j <= b.length; j += 1) previous[j] = current[j];
+    const spare = previous;
+    previous = current;
+    current = spare;
   }
 
   return previous[b.length];
@@ -600,6 +602,7 @@ function DailyWordPage() {
   const [myScoresLoading, setMyScoresLoading] = useState(false);
   const [myScoresQuery, setMyScoresQuery] = useState('');
   const [playerOptions, setPlayerOptions] = useState([]);
+  const [playersNeeded, setPlayersNeeded] = useState(false);
   const [showPlayerDropdown, setShowPlayerDropdown] = useState(false);
   const [nameChoice, setNameChoice] = useState('');
   const [gameLanguage, setGameLanguage] = useState(language);
@@ -657,6 +660,21 @@ function DailyWordPage() {
     };
   }, [canonicalPath, language]);
   const [game, setGame] = useState(() => getInitialState(language, dateKey));
+  // Profiles are needed for score lookup and the submission dialog, not
+  // for rendering or validating the first guesses.
+  const loadNames = playersNeeded || showPlayerDropdown || showJoinPopup || game.status !== 'playing';
+  useEffect(() => {
+    if (loadNames) return undefined;
+    if (!window.IntersectionObserver || !scoreSpotlightRef.current) {
+      setPlayersNeeded(true);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setPlayersNeeded(true);
+    }, { rootMargin: '200px' });
+    observer.observe(scoreSpotlightRef.current);
+    return () => observer.disconnect();
+  }, [loadNames]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme === 'dark' ? 'dark' : 'light');
@@ -737,6 +755,7 @@ function DailyWordPage() {
 
   useEffect(() => {
     let cancelled = false;
+    if (!loadNames) return undefined;
     const loadPlayers = async () => {
       try {
         const response = await fetch(`/api/wordlee/players?language=${language}`);
@@ -751,10 +770,11 @@ function DailyWordPage() {
     };
 
     loadPlayers();
+    setPlayersNeeded(true);
     return () => {
       cancelled = true;
     };
-  }, [language]);
+  }, [language, loadNames]);
 
   useEffect(() => {
     let cancelled = false;
@@ -814,18 +834,18 @@ function DailyWordPage() {
       : { value: getDecoyWord(day.dateKey, language), isMasked: true };
   };
 
-  const filteredPlayerOptions = useMemo(() => {
-    return playerOptions;
+  const candidates = useMemo(() => {
+    const names = new Set(playerOptions.map(name => String(name || '').trim()).filter(Boolean));
+    return Array.from(names, name => ({ name, key: normalizeComparableName(name) }));
   }, [playerOptions]);
   const nameResolution = useMemo(() => {
     const typedName = scoreName.trim();
     const typedComparable = normalizeComparableName(typedName);
     if (typedName.length < 2 || !typedComparable) return null;
 
-    const candidates = Array.from(new Set(playerOptions.map((name) => String(name || '').trim()).filter(Boolean)));
     if (!candidates.length) return null;
 
-    const exactExisting = candidates.find((candidate) => normalizeComparableName(candidate) === typedComparable);
+    const exactExisting = candidates.find(candidate => candidate.key === typedComparable)?.name;
     if (exactExisting && exactExisting !== typedName) {
       return { kind: 'exact', suggestedName: exactExisting };
     }
@@ -833,9 +853,9 @@ function DailyWordPage() {
     if (exactExisting) return null;
 
     let best = null;
-    for (const candidate of candidates) {
-      const candidateComparable = normalizeComparableName(candidate);
+    for (const { name: candidate, key: candidateComparable } of candidates) {
       if (!candidateComparable) continue;
+      if (best && Math.abs(typedComparable.length - candidateComparable.length) > best.distance) continue;
       const distance = levenshteinDistance(typedComparable, candidateComparable);
       const ratio = distance / Math.max(typedComparable.length, candidateComparable.length);
       if (!best || distance < best.distance || (distance === best.distance && ratio < best.ratio)) {
@@ -850,7 +870,7 @@ function DailyWordPage() {
     }
 
     return null;
-  }, [playerOptions, scoreName]);
+  }, [candidates, scoreName]);
 
   const formatDuration = value => formatGameDuration(value, language);
 
@@ -1188,9 +1208,9 @@ function DailyWordPage() {
               >
                 ▾
               </button>
-              {showPlayerDropdown && filteredPlayerOptions.length > 0 && (
+              {showPlayerDropdown && playerOptions.length > 0 && (
                 <div className="my-scores-dropdown">
-                  {filteredPlayerOptions.map((name) => (
+                  {playerOptions.map((name) => (
                     <button
                       key={name}
                       type="button"

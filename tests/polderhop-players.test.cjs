@@ -188,6 +188,7 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.equal((await a.send('status')).catalog,undefined);
   assert.equal(profile.signedIn, false);
   assert.equal((await a.send('board')).rows.length, 0);
+  assert.deepEqual((await a.send('status', {board:true})).board, await a.send('board'));
   async function fly(mode) {
     let view = await a.send('start', { mode,reset:mode==='practice' });
     for (let i = 0; i < 7; i++) {
@@ -229,7 +230,9 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   const account = hash('test-public-key');
   store.set(profileKey(account), JSON.stringify({ name: 'LeeMaaster' }));
   a.connect(account);
-  const claimed = await a.send('status');
+  const claimed = await a.send('status', {board:true});
+  assert.deepEqual(claimed.board, await a.send('board'));
+  assert.deepEqual(claimed.board.rows.slice(0, 10), claimed.report.top);
   assert.equal(claimed.posted.name, 'LeeMaaster');
   assert.equal(claimed.report.top[0].name, 'LeeMaaster');
   assert.equal(claimed.report.total, 1);
@@ -271,6 +274,7 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   store.set(profileKey(account), JSON.stringify({ name: 'Second' }));
   third.connect(account);
   const board = await third.send('board');
+  assert.deepEqual((await third.send('status', { board:true })).board, board);
   assert.equal(board.rows.length, 21);
   assert.equal(board.rows.at(-1).place, 27);
   assert.ok(board.rows.at(-1).me);

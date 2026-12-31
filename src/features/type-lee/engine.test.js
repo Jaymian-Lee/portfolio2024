@@ -4,6 +4,18 @@ import { dayKey, duration, equivalent, erase, generateWords, metrics, newRun, re
 const config = patch => ({ ...DEFAULT_SETTINGS, mode: 'words', ...patch });
 const type = (text, run = newRun(['cat', 'dog']), settings = config(), now = 1000) => [...text].reduce((next, char, i) => typeCharacter(next, char, settings, now + i * 100), run);
 
+test('long runs, corrections and accent handling agree with a fresh count', () => {
+  const settings = config({ freedom: true, lazy: true, stopOnError: 'off' });
+  const words = Array(80).fill('café');
+  let run = type('cafe caf fooobar '.repeat(22), newRun(words), settings);
+  for (const word of ['cafe ', 'cafè ', 'c ']) {
+    run = type(word, erase(run, settings, true), settings, 50000);
+    for (const lazy of [true, false]) {
+      expect(metrics(run, lazy)).toEqual(metrics({ ...run, entries: run.entries.slice() }, lazy));
+    }
+  }
+});
+
 test('both languages have substantial original word sets without duplicate tokens', () => {
   for (const language of ['nl', 'en']) {
     expect(WORDS[language].common.length).toBeGreaterThan(250);

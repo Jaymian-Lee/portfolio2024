@@ -10,11 +10,11 @@ export function observeVisibleLinks() {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
       observer.unobserve(target);
-      if (target.origin === window.location.origin) warmVisible(target);
+      warmVisible(target);
     }
   });
   const timer = setTimeout(() => {
-    document.querySelectorAll('a[href^="/"]').forEach(link => observer.observe(link));
+    document.querySelectorAll('a[href^="/"], a[href^="https://polderhop.jaymian-lee.nl/"]').forEach(link => observer.observe(link));
   }, 350);
   return () => {
     clearTimeout(timer);

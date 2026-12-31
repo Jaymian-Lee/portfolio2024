@@ -61,21 +61,26 @@ export function scoreboards({ dialog, modal, standings, cachedBoard, badge, date
         <span>${badge('cup')}Top 3 <em>vandaag</em></span>
         <span>Klassement ›</span>
       </button>
-      <div class="dock-list"></div>
+      <div class="dock-list"><p>Dagstand ophalen…</p></div>
     </aside>`;
+  }
+  function paintDock(data, target = document.querySelector('.dock-list')) {
+    if (!data || !target?.isConnected || !target.offsetWidth || target.matches(':focus-within')) return;
+    target.innerHTML = data.rows?.length
+      ? rows(data.rows.slice(0, 3), 'dock')
+      : '<p>Vlieg jij als eerste?</p>';
+    paint(target);
   }
   async function refresh() {
     const target = document.querySelector('.dock-list');
     if (!target || document.hidden || target.matches(':focus-within')) return;
+    const saved = cachedBoard('today', 0);
+    if (saved && !target.querySelector('.pilot-row')) paintDock(saved, target);
     try {
       const data = await standings('today', 0, true);
-      if (!target.isConnected || !target.offsetWidth || target.matches(':focus-within')) return;
-      target.innerHTML = data.rows?.length
-        ? rows(data.rows.slice(0, 3), 'dock')
-        : '<p>Vlieg jij als eerste?</p>';
-      paint(target);
+      if (data !== saved) paintDock(data, target);
     } catch {
-      if (!target.children.length) target.innerHTML = '<p>Bekijk de dagstand ›</p>';
+      if (!target.querySelector('.pilot-row')) target.innerHTML = '<p>Bekijk de dagstand ›</p>';
     }
   }
 
@@ -150,7 +155,7 @@ export function scoreboards({ dialog, modal, standings, cachedBoard, badge, date
     modal.querySelector('[data-action=backBoard]').focus({ preventScroll: true });
   }
   return {
-    sign, rows, refresh, open, show, paint, flight,
+    sign, rows, refresh, open, show, paint, paintDock, flight,
     back: () => open(current.period, current.offset, current.fromBoard && current),
     page: offset => open(views.get('board').period, offset),
   };

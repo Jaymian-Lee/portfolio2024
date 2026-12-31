@@ -3,6 +3,11 @@ const { spawnSync } = require('node:child_process');
 // The production Node server can serve these without compressing on each request.
 const { readdirSync, readFileSync, writeFileSync } = require('node:fs');
 const { brotliCompressSync } = require('node:zlib');
+for (const name of readdirSync('build', { recursive: true })) {
+  if (!name.endsWith('.svg')) continue;
+  const file = 'build/' + name;
+  writeFileSync(file + '.br', brotliCompressSync(readFileSync(file)));
+}
 for (const dir of ['build/static/js', 'build/static/css']) {
   for (const name of readdirSync(dir)) {
     if (!/\.(?:js|css)$/.test(name)) continue;
