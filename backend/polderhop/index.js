@@ -265,7 +265,7 @@ async function stats(prefix, g, day, player) {
     : buckets.map(Number);
   const total = distribution.reduce((n, count) => n + count, 0);
   const lower = distribution.slice(0, g.score / 5).reduce((n, count) => n + count, 0);
-  const info = report(g, counts, total, lower, Math.max(0, distribution.findLastIndex(Boolean) * 5));
+  const info = report(g, counts, total, lower, Math.max(0, distribution.findLastIndex(Boolean) * 5), day);
   info.distribution = distribution;
   info.place = total - lower - distribution[g.score / 5] + 1;
   info.top = await ranked(day, leaders, player);

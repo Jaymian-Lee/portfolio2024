@@ -55,7 +55,23 @@ for (const q of questions) {
   // Substitute the player's own answer only after the turn has been scored.
   q.representatives = [];
   for (const item of q.byId.values()) q.representatives[item.tier] ??= item.name;
+  // A mid-day catalogue update may add spellings immediately, while keeping
+  // the existing daily players on the same weights until Amsterdam midnight.
+  if (q.previous) {
+    const prev = q.previous;
+    prev.tiers = new Map(prev.weights.map(([id, weight]) => [id, weight / 5]));
+    delete prev.weights;
+    prev.representatives = [];
+    for (const item of q.byId.values())
+      prev.representatives[prev.tiers.get(item.id) ?? item.tier] ??= item.name;
+  }
   delete q.rows;
+}
+function tierFor(q, item, day) {
+  return day && day === q.previous?.day ? q.previous.tiers.get(item.id) ?? item.tier : item.tier;
+}
+function examplesFor(q, day) {
+  return day && day === q.previous?.day ? q.previous.representatives : q.representatives;
 }
 // Lazy for scripts and tests. The production server primes these before listening.
 function prepareSearch(q) {
@@ -283,7 +299,7 @@ function advance(old, body, day, seed, mode, player, now) {
         ? { suggestion }
         : { error: action === 'complete' ? 'Typ nog wat letters.' : 'Niet herkend. Probeer iets anders!' };
     } else {
-      const tier = hit?.tier || 0;
+      const tier = hit ? tierFor(q, hit, practice ? null : day) : 0;
       const points = scale[tier];
       g.score += points;
       h.push({
@@ -327,40 +343,49 @@ function advance(old, body, day, seed, mode, player, now) {
     view.examples = [];
     for (let tier = scale.length - 1; tier > 0; tier--) {
       const points = scale[tier];
-      const name = points === last.points ? last.answer : previous.representatives[tier];
+      const name = points === last.points ? last.answer : examplesFor(previous, practice ? null : day)[tier];
       if (name) view.examples.push({ points, name, label: labels[tier] });
     }
   }
   return { view, changed, g, completed };
 }
-function report(g, counts = {}, total = 0, lower = 0, best = 0) {
+// A former display name can now be an alias. Resolve old counter IDs through
+// the same dictionary as new submissions without rewriting any saved scores.
+function countedAnswer(q, id) {
+  return q.byId.get(id) ?? (words[id] && q.entries.get(norm(words[id])));
+}
+function report(g, counts = {}, total = 0, lower = 0, best = 0, day = null) {
   const scale = scaleFor(g);
   // Only process answers actually given. A practice round has no distribution.
-  const answers = g.history.map(() => []);
+  const answers = g.history.map(() => new Map());
   for (const [key, value] of Object.entries(counts)) {
     const pair = /^(\d+)-(\d+)$/.exec(key);
     if (!pair) continue;
     const i = Number(pair[1]);
     if (i >= answers.length) continue;
-    const entry = questions[g.ids[i]].byId.get(Number(pair[2]));
-    if (entry && Number(value))
-      answers[i].push({ name: entry.name, points: scale[entry.tier], count: Number(value) });
+    const q = questions[g.ids[i]];
+    const entry = countedAnswer(q, Number(pair[2]));
+    if (!entry || !Number(value)) continue;
+    const row = answers[i].get(entry.id);
+    if (row) row.count += Number(value);
+    else answers[i].set(entry.id, { name: entry.name, points: scale[tierFor(q, entry, day)], count: Number(value) });
   }
   const breakdown = g.history.map((r, i) => {
     const q = questions[g.ids[i]];
-    const rows = answers[i];
+    const rows = [...answers[i].values()];
+    const choice = countedAnswer(q, r.choice);
     rows.sort((a, b) => a.count - b.count || b.points - a.points || a.name.localeCompare(b.name, 'nl'));
     const correct = rows.reduce((n, r) => n + r.count, 0);
-    let example = q.example;
-    if (q.byId.get(r.choice)?.name === example) {
+    let example = examplesFor(q, day)[6];
+    if (choice?.name === example) {
       for (const entry of q.byId.values()) {
-        if (entry.tier === 6 && entry.id !== r.choice) {
+        if (tierFor(q, entry, day) === 6 && entry.id !== choice.id) {
           example = entry.name;
           break;
         }
       }
     }
-    return { example, rows, correct, mine: Number(counts[i + '-' + r.choice]) || 0 };
+    return { example, rows, correct, mine: answers[i].get(choice?.id)?.count ?? 0 };
   });
   return {
     breakdown,

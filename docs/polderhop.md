@@ -12,13 +12,17 @@ Play at [Polderhop](https://polderhop.jaymian-lee.nl/) (locally at `/polderhop/`
 
 - Amsterdam midnight determines the day. Seven categories rotate independently. All daily players see the same questions in the same order. Practice avoids today's prompts.
 - Thirty seconds per prompt. Unrecognized answers keep the same deadline. Tab requests one suggestion after three characters. A unique single-edit correction requires a second submission. The server accepts only an exact normalized answer or alias.
-- The six point bands range from 5 to 30. Ten metres per point. The full flight reaches 2,100 metres. Editorial tiers estimate what players might think of first. They stay fixed across a day.
-- Completed flights contribute to the daily score distribution and per-question counts once. Practice never contributes. The percentage is the fraction of all other complete flights strictly below the player's score, excluding ties from the numerator. The report distinguishes the estimated 30-point example from the least frequent submitted answers. It does not expose a list before the finish.
+- The six bands award 10, 20, 35, 50, 70 and 100 points. A perfect flight reaches 7,000 metres. Older saved games retain their original scale. Editorial tiers estimate spontaneous recall among Dutch-speaking players around 18–35. Chart appearances, recency and availability inform this estimate. Actual guesses are counted separately.
+- Completed flights contribute to the daily score distribution and per-question counts once. Practice never contributes. The percentage is the fraction of all other complete flights strictly below the player's score, excluding ties from the numerator. The report distinguishes the maximum-point example from the least frequent submitted answers. It does not expose a list before the finish.
 - A public nickname is optional. Public ranks compare named players. Anonymous scores are included in the daily record. Game state and daily aggregates expire after eight days of inactivity. Clearing cookies allows a new game.
 
 ## Data
 
-Run `node scripts/compile-polderhop.mjs polderhop/lib/flight.js` with the private editorial source to regenerate the two server files together. Do not copy the source to the public repository, browser or Docker build context. The backend uses a compiled lexicon and question digests. The binary format does not guarantee confidentiality to readers of the public Git repository. Keep question and answer IDs stable during an active day.
+Run `node scripts/compile-polderhop.mjs polderhop/lib/coverage.js` with the private editorial source and local snapshots to regenerate both server files. Do not copy the source to the public repository, browser or Docker build context. The binary format does not guarantee confidentiality to readers of the public Git repository.
+
+The compiler appends dictionary IDs and checks the existing route order, alias weights and six tiers. An optional per-question `previous` map records just the weights that changed on the rollout day. Use the existing Amsterdam day and pre-release weights when updating a live day. Practice and subsequent days use the revised tiers. Keep old display names as aliases when merging entries so previously submitted counters can be resolved. No score, leaderboard or player record is rewritten.
+
+The public [source notes](../public/polderhop/bronnen.html) list the source editions and contributors. Store only reviewed normalized variants in the compiled file. Test representative positive, negative and ambiguous inputs, then run `node scripts/benchmark-runtime.cjs --suggestions-only` to check lookup performance.
 
 - [Nederlandse Top 40](https://www.top40.nl/bijzondere-lijsten/top-100-nederlands-product-10s), [Kindertelevisie, Beeld & Geluid](https://wiki.beeldengeluid.nl/index.php/Canon_van_de_Nederlandse_kindertelevisie), [EU member states](https://european-union.europa.eu/principles-countries-history/eu-countries_nl)
 

@@ -286,3 +286,89 @@ test('fuzzy search preserves swap, tie, edit limit and first-word behavior', () 
   assert.equal(suggest(q, 'abxyzwghij'), undefined);
   assert.equal(suggest(q, 'duthc'), 'Dutch example');
 });
+
+test('regional festivals, stage names and alternate spellings score in one submission', () => {
+  for (const [id, ...spellings] of [
+    [89, 'ParkCity Live', 'park city live', 'PCL', 'ParkCity Live Heerlen', 'ParkCity Live Festival'],
+    [89, 'Palooza', 'Palooza Festival', 'Palooza Kerkrade'],
+    [89, 'De Zwarte Cross', 'Zwarte Cross', 'Zwarte Cross Festival'],
+    [89, 'Defqon.1', 'Defqon', 'Defqon 1 Festival'],
+    [89, 'Down The Rabbit Hole', 'DTRH', 'Down the Rabbit Hole Festival'],
+    [89, 'Pinkpop', 'Pink Pop Festival', 'Pinkpop Landgraaf'],
+    [0, 'Froukje', 'Froukje Veenstra'],
+    [0, 'Bankzitters', 'De Bankzitters'],
+    [0, 'Joost Klein', 'Joost'],
+    [0, 'Zoë Livay', 'Zoe Livay'],
+    [78, 'TMF', 'The Music Factory'],
+    [78, 'Prime Video', 'Amazon Prime Video'],
+    [125, 'Roda JC', 'Roda JC Kerkrade'],
+    [120, 'Aardbei', 'Aardbeien'],
+  ]) {
+    const item = questions[id].entries.get(norm(spellings[0]));
+    for (const answer of spellings) {
+      const play = (old, body) => advance(old, body, '2027-01-01', 'seed', 'practice', 'test', 0);
+      const { g } = play(null, { action: 'start' });
+      g.ids[0] = id;
+      const { view } = play(g, { action: 'answer', turn: g.turn, answer });
+      assert.equal(view.phase, 'result', answer);
+      assert.equal(g.history[0].choice, item.id, answer);
+      assert.equal(view.score, view.scale[item.tier], answer);
+    }
+  }
+});
+
+test('broader pools respect category boundaries and contemporary familiarity', () => {
+  const entry = (id, name) => questions[id].entries.get(norm(name));
+  for (const id of [0, 4, 141]) {
+    for (const name of ['Roxy Dekker', 'Frenna', '3JS', 'Samuel Welten', 'Rowwen Hèze', 'John Tana'])
+      assert.ok(entry(id, name), id + ' ' + name);
+  }
+  for (const name of ['Rock Werchter', 'Tomorrowland', 'Pukkelpop', 'Coachella', 'festival'])
+    assert.equal(entry(89, name), undefined, name);
+  for (const name of ['Rihanna', 'Taylor Swift', 'Kendrick Lamar']) {
+    assert.equal(entry(0, name), undefined, name);
+    assert.ok(entry(141, name), name);
+  }
+  for (const [id, known, rarer] of [
+    [78, 'Netflix', 'TMF'], [78, 'Videoland', 'TMF'], [89, 'Pinkpop', 'ParkCity Live'],
+    [89, 'Lowlands', 'Palooza'], [0, 'Bankzitters', 'De Kift'], [142, 'Wednesday', '19-2'],
+  ]) assert.ok(entry(id, known).tier < entry(id, rarer).tier, known);
+  for (const [id, name] of [
+    [89, 'Cultura Nova'], [89, 'Bevrijdingsfestival Limburg'], [89, 'Mystic Garden'],
+    [103, 'Station Heerlen'], [106, 'Schaesberg'], [135, 'Block Blast'],
+    [92, 'Block Blast'], [132, 'Melkopschuimer'], [80, 'Friet zuurvlees'], [97, 'Trapsensor'],
+    [94, 'Hitster'], [125, 'VV Schaesberg'], [127, 'Fatbike'], [77, 'Samsung Galaxy S24 Ultra'],
+  ]) assert.ok(entry(id, name), name);
+});
+
+test('catalogue update preserves the daily tiers but practice uses new weights immediately', () => {
+  for (const [date, mode, points] of [
+    ['2026-12-31', 'daily', 10],
+    ['2026-12-31', 'practice', 70],
+    ['2027-01-01', 'daily', 70],
+  ]) {
+    const play = (old, body) => advance(old, body, date, 'seed', mode, 'test', 0);
+    const { g } = play(null, { action: 'start' });
+    g.ids[0] = 78;
+    const { view } = play(g, { action: 'answer', turn: g.turn, answer: 'The Music Factory' });
+    assert.equal(view.score, points);
+    assert.equal(view.examples.find(x => x.name === 'TMF').points, points);
+    const counts = { ['0-' + g.history[0].choice]: 1 };
+    const info = report(g, counts, 1, 0, points, mode === 'daily' ? date : null);
+    assert.equal(info.breakdown[0].rows[0].points, points);
+  }
+});
+
+test('former and current dictionary IDs share one observed count without changing a saved score', () => {
+  const dictionary = JSON.parse(require('node:zlib').brotliDecompressSync(
+    require('node:fs').readFileSync(require.resolve('../backend/polderhop/lexicon.br'))));
+  const old = dictionary.indexOf('Zwarte Cross Festival');
+  const current = questions[89].entries.get('zwartecross').id;
+  assert.ok(old >= 0 && old !== current);
+  const g = { ids: [89], scoring: 2, history: [{ choice: old, points: 100 }], score: 100 };
+  const { rows, correct, mine } = report(g, { ['0-' + old]: 1, ['0-' + current]: 3 }, 4).breakdown[0];
+  assert.equal(rows.length, 1);
+  assert.equal(correct, 4);
+  assert.equal(mine, 4);
+  assert.equal(g.score, 100);
+});
