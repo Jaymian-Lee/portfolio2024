@@ -9,7 +9,18 @@ import ScrollToTop from './components/ScrollToTop';
 import { prepareNavigation } from './utils/prepareNavigation';
 
 const App = React.lazy(() => import(/* webpackChunkName: "App" */ './App'));
-const DailyWordPage = React.lazy(() => import(/* webpackChunkName: "DailyWordPage" */ './pages/DailyWordPage'));
+let wordModule;
+function loadWordGame() {
+  if (!wordModule) {
+    wordModule = import(/* webpackChunkName: "DailyWordPage" */ './pages/DailyWordPage')
+      .catch(error => {
+        wordModule = undefined;
+        throw error;
+      });
+  }
+  return wordModule;
+}
+const DailyWordPage = React.lazy(loadWordGame);
 const ToepenPage = React.lazy(() => import(/* webpackChunkName: "ToepenPage" */ './pages/ToepenPage'));
 const PestenPage = React.lazy(() => import(/* webpackChunkName: "PestenPage" */ './pages/PestenPage'));
 const StreamDashboardPage = React.lazy(() => import(/* webpackChunkName: "StreamDashboardPage" */ './pages/StreamDashboardPage'));
@@ -23,7 +34,7 @@ const NotFoundPage = React.lazy(() => import(/* webpackChunkName: "NotFoundPage"
 const savedTheme = window.localStorage.getItem('portfolio-theme');
 document.documentElement.setAttribute('data-theme', savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : 'dark');
 
-prepareNavigation();
+prepareNavigation(loadWordGame);
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>

@@ -37,7 +37,26 @@ async function run() {
     page.on('pageerror', e => errors.push(e.message));
     await page.route('https://**', route => route.abort());
     await Promise.all(['nl', 'en'].map(loadDictionary));
+    const saver = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await saver.addInitScript(() => Object.defineProperty(navigator, 'connection', { value: { saveData: true } }));
+    await saver.route('https://**', route => route.abort());
+    await saver.goto(base + '/nl');
+    await saver.waitForSelector('.fud-wordlee');
+    await saver.waitForTimeout(650);
+    assert.equal(await saver.locator('link[rel=prefetch],link[href*="DailyWordPage"]').count(), 0);
+    await saver.click('.fud-wordlee');
+    await saver.waitForSelector('.daily-grid');
+    await saver.close();
+    const gameRequests = [];
+    page.on('request', request => {
+      if (request.url().includes('/api/wordlee/')) gameRequests.push(request.url());
+    });
     await page.goto(base + '/nl');
+    await page.waitForFunction(() => Array.from(document.styleSheets)
+      .some(sheet => sheet.href?.includes('DailyWordPage')));
+    assert.deepEqual(gameRequests, []);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('daily-word:'))), false);
+    console.log('Visible Word-Lee link loads without game data, data saver waits until click');
     await page.click('.fud-wordlee');
     await page.waitForSelector('.daily-grid');
     await page.keyboard.type('zzzzz');
