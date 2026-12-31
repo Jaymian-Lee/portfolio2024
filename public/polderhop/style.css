@@ -1853,13 +1853,17 @@ dialog:has(.passport) {
   color-scheme:light;
 }
 .google-login iframe { max-width:100% }
-.privacy-link {
-  color:var(--muted);
-  font-size:12px;
-  justify-self:center;
-  text-underline-offset:3px;
+dialog .privacy-link {
+  display: block;
+  width: fit-content;
+  margin: 8px auto 0;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.privacy-link:hover { color:var(--cream) }
+dialog .privacy-link:is(:hover, :focus-visible) { color: var(--cream); }
 
 /* The start screen behaves like a game canvas: no page scrolling or Safari
    rubber-banding. The result screen and native dialog (a sibling of #world)
