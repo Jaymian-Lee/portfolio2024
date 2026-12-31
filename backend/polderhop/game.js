@@ -45,7 +45,13 @@ const themes = {
     139,
   ],
 };
-const current = Object.values(themes).map((ids) => ids.map((id) => questions[id]));
+const previousPools = Object.values(themes).map((ids) => ids.map((id) => questions[id]));
+// Starting with question 146 the editorial file groups new questions by
+// the seven current themes. Legacy IDs keep their original group positions.
+const current = Object.values(themes).map((ids, i) => {
+  for (const q of groups[i]) if (q.id >= 146 && !q.retired) ids.push(q.id);
+  return ids.map((id) => questions[id]);
+});
 for (const q of questions) {
   q.entries = new Map();
   q.byId = new Map();
@@ -92,7 +98,7 @@ function prepareSearch(q) {
     if (first.length >= 5 && first !== norm(title) && !q.firstWords.has(first))
       q.firstWords.set(first, v.name);
     const choices = [title, title.replace(/\s+en\s+|&/gi, ''), title.replace(/&/g, ' en ')];
-    if (q.id <= 6 || q.id === 102 || q.id === 126 || q.id === 141) {
+    if (themes.people.includes(q.id) || q.id === 126 || q.id === 141) {
       const last = title.split(' ').at(-1);
       if (norm(last).length >= 4) choices.push(last);
     }
@@ -125,15 +131,16 @@ function route(day, seed, practice = '') {
     );
   }
   // Keep the live day consistent for people joining before and after deployment.
-  const start = '2026-12-30';
-  const legacy = day < start;
+  const updated = day >= '2027-01-01';
+  const start = updated ? '2027-01-01' : '2026-12-30';
+  const legacy = day < '2026-12-30';
   const index = (Date.parse(day) - (legacy ? 0 : Date.parse(start))) / 86400000;
-  const pool = legacy ? original : current;
+  const pool = legacy ? original : updated ? current : previousPools;
   // A different order per lap prevents small categories from repeating as a set.
   const selected = pool.map((g, i) => {
     const offset = legacy ? index + i * 3 : index,
       lap = Math.floor(offset / g.length);
-    const keyFor = (n) => (legacy ? '' : 'mix-') + seed + '-' + i + '-' + n;
+    const keyFor = (n) => (legacy ? '' : updated ? 'mix2-' : 'mix-') + seed + '-' + i + '-' + n;
     const key = keyFor(lap);
     if (!schedules.has(key)) {
       if (schedules.size > 80) schedules.clear();
@@ -146,7 +153,9 @@ function route(day, seed, practice = '') {
       } else {
         // Keep the last question in place, so the next lap can reproduce
         // yesterday's choice without iterating through all earlier laps.
-        const blocked = lap === 0 ? route('2026-12-29', seed) : [orderFor(keyFor(lap - 1)).at(-1)];
+        const blocked = lap === 0
+          ? route(updated ? '2026-12-31' : '2026-12-29', seed)
+          : [orderFor(keyFor(lap - 1)).at(-1)];
         const first = order.findIndex((id) => !blocked.includes(id));
         if (first > 0) order.unshift(...order.splice(first, 1));
       }
@@ -256,6 +265,9 @@ function match(q, raw) {
   }
   return {};
 }
+function noMatch(raw) {
+  return { error: norm(raw).length < 3 ? 'Typ nog wat letters.' : 'Niet herkend. Probeer een andere spelling.' };
+}
 // Read-only typing checks never build history/examples or advance an expired
 // turn. An alias can be exact even when the displayed spelling is different.
 function preview(g, body, now) {
@@ -265,7 +277,7 @@ function preview(g, body, now) {
   const { exact, suggestion } = match(questions[g.ids[g.history.length]], raw);
   return {
     turn,
-    feedback: suggestion ? { suggestion } : { error: 'Typ nog wat letters.' },
+    feedback: suggestion ? { suggestion } : noMatch(raw),
     ...(body.check === true ? { exact: Boolean(exact) } : {}),
   };
 }
@@ -301,9 +313,7 @@ function advance(old, body, day, seed, mode, player, now) {
     const raw = typeof body.answer === 'string' ? body.answer.slice(0, 90) : '';
     const { exact: hit, suggestion } = expired ? {} : match(q, raw);
     if (!expired && (action === 'complete' || !hit)) {
-      feedback = suggestion
-        ? { suggestion }
-        : { error: action === 'complete' ? 'Typ nog wat letters.' : 'Niet herkend. Probeer iets anders!' };
+      feedback = suggestion ? { suggestion } : noMatch(raw);
     } else {
       const tier = hit ? tierFor(q, hit, practice ? null : day) : 0;
       const points = scale[tier];

@@ -18,7 +18,9 @@ Play at [Polderhop](https://polderhop.jaymian-lee.nl/) (locally at `/polderhop/`
 
 ## Data
 
-Run `node scripts/compile-polderhop.mjs polderhop/lib/coverage.js` with the private editorial source and local snapshots to regenerate both server files. Do not copy the source to the public repository, browser or Docker build context. The binary format does not guarantee confidentiality to readers of the public Git repository.
+Run `node scripts/compile-polderhop.mjs polderhop/lib/plus.js` with the private editorial source and local snapshots to regenerate both server files. Do not copy the source to the public repository, browser or Docker build context. The binary format does not guarantee confidentiality to readers of the public Git repository.
+
+From 1 January 2027 the daily route uses the expanded pools. New IDs from 146 onward belong in the corresponding theme group in the compiler input. Practice uses these pools immediately.
 
 The compiler appends dictionary IDs and checks the existing route order, alias weights and six tiers. An optional per-question `previous` map records just the weights that changed on the rollout day. Use the existing Amsterdam day and pre-release weights when updating a live day. Practice and subsequent days use the revised tiers. Keep old display names as aliases when merging entries so previously submitted counters can be resolved. No score, leaderboard or player record is rewritten.
 
@@ -56,7 +58,7 @@ The daily leaderboard closes at Amsterdam midnight. Redis checks the deadline wh
 Run `node --test tests/polderhop*.test.cjs` to cover the game, accounts, guest transfer, purchases and bonuses.
 
 ### Public standings
-The home dock requests today's first three rows at low priority after status. The complete board uses pages of 20 and appends the viewer separately if needed. Equal scores share a place across page boundaries. Daily and weekly guest names stay scoped to the period. All players show their current pilot, balloon and basket. Only account cards include aggregate daily statistics.
+After status, desktop and mobile request today's first page at low priority. The dock displays only the top three. Opening the board reuses this response or the pending request. In-memory pages refresh after 10 seconds (60 for closed periods), keyed by Amsterdam day, period and offset. Stale rows stay visible during refresh. Account changes, a changed outfit or a completed daily flight invalidate the cache. The complete board uses pages of 20 and appends the viewer separately if needed. Equal scores share a place across page boundaries. Daily and weekly guest names stay scoped to the period. All players show their current pilot, balloon and basket. Only account cards include aggregate daily statistics.
 
 The first all-time read seeds `polderhop:alltime` from existing account wallets in small SCAN batches. Each batch reads and indexes current values atomically, then a completion marker prevents repeat scans. Wallet writes set the absolute daily-only point total in the same Redis script as the landing or guest merge. Older mixed practice wallets join after conversion on their next visit. Passkey profile deletion removes the indexed member.
 

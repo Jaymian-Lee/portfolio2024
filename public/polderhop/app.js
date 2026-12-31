@@ -126,26 +126,35 @@ function toast(text) {
 }
 let catalog;
 const boards = new Map();
-let boardGeneration = 0;
 function resetBoards() {
-  boardGeneration++;
   boards.clear();
 }
-// Deduplicate overlapping reads. Never reuse results after sign-in or a landing.
-function standings(period = 'today', offset = 0, preview = false) {
-  const key = [period, offset, preview].join('/');
+// The dock and the dialog share the first page. Keep snapshots in memory
+// only, scoped to this session and the Amsterdam day.
+const boardKey = (period, offset) => [localDay(), period, offset].join('/');
+function cachedBoard(period, offset) {
+  const saved = boards.get(boardKey(period, offset))?.data;
+  if (saved) return saved;
+  if (period === 'today' && !offset && daily?.day === localDay() && daily.report?.top?.length)
+    return { day: daily.day, rows: daily.report.top, total: daily.report.total, partial: true };
+}
+function standings(period = 'today', offset = 0, background = false) {
+  const key = boardKey(period, offset);
   const yesterday = period === 'yesterday' || period === 'lastweek';
   const week = period === 'week' || period === 'lastweek';
-  const existing = boards.get(key);
-  if (existing && performance.now() < existing.until) return existing.promise;
-  const generation = boardGeneration;
-  const promise = api('board', { yesterday, week, allTime: period === 'alltime', offset, compact: preview }).catch((err) => {
-    if (generation === boardGeneration && boards.get(key)?.promise === promise) boards.delete(key);
-    throw err;
-  });
-  for (const [k, item] of boards) if (item.until < performance.now()) boards.delete(k);
-  boards.set(key, { promise, until: performance.now() + 4000 });
-  return promise;
+  const entry = boards.get(key) || {};
+  if (entry.pending) return entry.pending;
+  if (entry.data && performance.now() < entry.until) return Promise.resolve(entry.data);
+  if (boards.size >= 24 && !boards.has(key)) boards.delete(boards.keys().next().value);
+  boards.set(key, entry);
+  entry.pending = api('board', { yesterday, week, allTime: period === 'alltime', offset, background })
+    .then(data => {
+      entry.data = data;
+      entry.until = performance.now() + (yesterday ? 60000 : 10000);
+      return data;
+    })
+    .finally(() => { entry.pending = null; });
+  return entry.pending;
 }
 async function api(action, extra = {}, abort) {
   // The catalogue is public and stable for this version. All purchases and
@@ -279,7 +288,7 @@ function fly(s, earned = 0) {
   }
 }
 const leaders = scoreboards({
-  dialog, modal, standings, badge, dateLabel, escapeText,
+  dialog, modal, standings, cachedBoard, badge, dateLabel, escapeText,
   ownOutfit: () => progress?.equipped, stock: () => catalog,
 });
 function home() {
@@ -304,6 +313,7 @@ function home() {
       <div class="tag">7 vragen ${badge('tulip')} 30 seconden per vraag</div>
       ${btn('daily', label, 'primary')}
       ${btn('practice', 'Vrij oefenen', 'practice')}
+      <button class="compact-board" data-action="board" aria-label="Klassement" title="Klassement">${badge('cup')}</button>
     ${playerButton(daily?.profile)}
     </div></div>`;
   animatePilot(progress);
@@ -451,8 +461,7 @@ function ask(s) {
     // Reuse a negative check only within this question. Every possible score
     // still goes to the server, including aliases normalized to a different word.
     const hint = hints.get(input.value);
-    if (hint?.exact === false && performance.now() < deadline)
-      return feedback(hint.feedback.suggestion ? hint.feedback : { error: 'Niet herkend. Probeer iets anders!' });
+    if (hint?.exact === false && performance.now() < deadline) return feedback(hint.feedback);
     message.className = hint?.exact ? 'confirm' : '';
     message.textContent = hint?.exact ? 'Herkend! Score opslaan…' : 'Antwoord versturen…';
     send('answer', { answer: input.value });
@@ -1111,7 +1120,6 @@ function board(period) {
   boardVersion++;
   leaders.open(period);
 }
-$('#board').onclick = () => board();
 function refreshDock() {
   if (!busy && daily?.day === localDay() && !modal.open) leaders.refresh();
 }

@@ -194,6 +194,7 @@ test('Dutch majority and two international themes on every daily and practice fl
     active,
   );
   assert.deepEqual(route(day, 'seed'), [88, 75, 36, 94, 61, 80, 6]);
+  assert.deepEqual(route('2026-12-31', 'seed'), [118, 90, 94, 1, 73, 103, 97]);
   const start = Date.parse('2026-12-30');
   for (const seed of ['seed', 'new-site', 'another-seed']) {
     const seen = new Set();
@@ -296,8 +297,52 @@ test('fuzzy search preserves swap, tie, edit limit and first-word behavior', () 
   assert.equal(suggest(q, 'duthc'), 'Dutch example');
 });
 
+test('citroen mayo previews and scores immediately with one shared answer per question', () => {
+  const { preview } = require('../backend/polderhop/game');
+  for (const id of [80, 82, 121, 122, 133, 140, 143, 174]) {
+    const item = questions[id].entries.get('citroenmayonaise');
+    for (const answer of ['citroen mayonase', 'citroen mayo', 'citroen-majo', 'mayo met citroen', 'lemon mayo']) {
+      const { g } = run(null, { action: 'start' });
+      g.ids[0] = id;
+      const input = { turn: g.turn, answer, check: true };
+      const check = preview(g, input, 10);
+      assert.equal(check.exact, true, id + ' ' + answer);
+      assert.equal(check.feedback.suggestion, 'Citroenmayonaise');
+      assert.equal(g.history.length, 0);
+      const { view } = run(g, { ...input, action: 'answer' }, 20);
+      assert.equal(g.history[0].choice, item.id);
+      assert.equal(view.score, view.scale[item.tier]);
+    }
+  }
+});
+
+test('expanded themes accept their own variants and reject unrelated choices', () => {
+  for (const [id, yes, no] of [
+    [148, 'Broederliefde', 'Eminem'], [149, 'Van Persie', 'Messi'],
+    [152, 'Schiedam', 'Utrecht'], [155, 'Gouda', 'Eindhoven'],
+    [163, 'Lisboa', 'Paris'], [166, 'Bruxelles', 'Den Haag'],
+    [169, 'Pokémon', 'Breaking Bad'], [172, 'Labrador', 'Maine coon'],
+    [174, 'wasabi mayo', 'fiets mayo'], [175, 'mozzarella', 'schroevendraaier'],
+    [177, 'tomaat', 'latte'], [178, 'pistache-ijs', 'labrador'],
+    [179, 'capuccino', 'cola'], [180, 'Esma', 'kroket'],
+  ]) {
+    assert.ok(questions[id].entries.has(norm(yes)), yes);
+    assert.ok(!questions[id].entries.has(norm(no)), no);
+  }
+  const { g } = run(null, { action: 'start' });
+  g.ids[0] = 80;
+  for (const action of ['answer', 'complete']) {
+    const { view } = run(g, { action, turn: g.turn, answer: 'xyzxyzxyzxyzxyz' });
+    assert.match(view.feedback.error, /Niet herkend/);
+    assert.equal(g.history.length, 0);
+  }
+});
+
 test('regional festivals, stage names and alternate spellings score in one submission', () => {
   for (const [id, ...spellings] of [
+    [80, 'friet met citroenmayonaise', 'patatje citroen mayo', 'frietje met citroen mayonase'],
+    [80, 'truffelmayo', 'truffelmayonaise'],
+    [122, 'pizza quattro formaggi', 'pizza vier kazen'],
     [89, 'ParkCity Live', 'park city live', 'PCL', 'ParkCity Live Heerlen', 'ParkCity Live Festival'],
     [89, 'Palooza', 'Palooza Festival', 'Palooza Kerkrade'],
     [89, 'De Zwarte Cross', 'Zwarte Cross', 'Zwarte Cross Festival'],

@@ -7,7 +7,7 @@ const periods = {
 const fmt = n => n.toLocaleString('nl-NL');
 const medal = n => `<strong class="place podium-${n}">${n <= 3 ? n : '#' + n}</strong>`;
 
-export function scoreboards({ dialog, modal, standings, badge, dateLabel, escapeText, ownOutfit, stock }) {
+export function scoreboards({ dialog, modal, standings, cachedBoard, badge, dateLabel, escapeText, ownOutfit, stock }) {
   const views = new Map();
   let current;
   const outfit = row => (row.me && ownOutfit()) || row.card?.equipped || row.equipped || {};
@@ -66,10 +66,10 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
   }
   async function refresh() {
     const target = document.querySelector('.dock-list');
-    if (!target || !target.offsetWidth || document.hidden || target.matches(':focus-within')) return;
+    if (!target || document.hidden || target.matches(':focus-within')) return;
     try {
       const data = await standings('today', 0, true);
-      if (!target.isConnected || target.matches(':focus-within')) return;
+      if (!target.isConnected || !target.offsetWidth || target.matches(':focus-within')) return;
       target.innerHTML = data.rows?.length
         ? rows(data.rows.slice(0, 3), 'dock')
         : '<p>Vlieg jij als eerste?</p>';
@@ -94,14 +94,13 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
     const target = modal.querySelector('#rows');
     modal.scrollTop = 0;
     modal.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
-    try {
-      const data = await standings(period, offset);
-      if (!target.isConnected || !modal.open) return;
+    function render(data) {
       const { rows: list = [], total = list.length, limit = 20 } = data;
       const page = (label, start) => `<button class="small" data-action="page" data-start="${start}" ${start < 0 || start >= total ? 'disabled' : ''}>${label}</button>`;
-      const controls = total > limit || offset
+      const controls = !data.partial && (total > limit || offset)
         ? `<div class="rank-pages">${page('‹ Vorige', offset-limit)}<span>${offset+1}–${Math.min(offset+limit,total)} / ${total}</span>${page('Volgende ›', offset+limit)}</div>` : '';
-      target.innerHTML = `<div class="sub">${periodInfo(period, data.day)}</div>
+      const info = data.partial ? 'Stand bij de landing · wordt bijgewerkt…' : periodInfo(period, data.day);
+      target.innerHTML = `<div class="sub">${info}</div>
         <div class="rank-caption">${fmt(total)} ${total === 1 ? 'speler' : 'spelers'}${total ? '<span>Tik op een naam voor de vliegpas</span>' : ''}</div>
         ${list.length ? rows(list, 'board', period, offset, data.pinned) : '<p>Nog geen scores voor deze periode.</p>'}${controls}`;
       paint(target);
@@ -109,8 +108,16 @@ export function scoreboards({ dialog, modal, standings, badge, dateLabel, escape
         target.querySelector(`[data-index="${restore.index}"]`)?.focus({ preventScroll: true });
         modal.scrollTop = restore.scroll;
       }
+    }
+    const saved = cachedBoard(period, offset);
+    if (saved) render(saved);
+    try {
+      const data = await standings(period, offset);
+      if (!target.isConnected || !modal.open || saved === data) return;
+      if (!saved || (!target.matches(':focus-within') && !target.matches(':active'))) render(data);
     } catch {
-      target.textContent = 'Laden mislukt. Tik op de periode om opnieuw te proberen.';
+      if (saved) target.querySelector('.sub').textContent = 'Laatste bekende stand · tik op de periode om te vernieuwen.';
+      else target.textContent = 'Laden mislukt. Tik op de periode om opnieuw te proberen.';
     }
   }
 

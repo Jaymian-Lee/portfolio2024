@@ -286,7 +286,8 @@ module.exports = async function polderhop(req, res) {
     return res.status(400).json({ error: 'action' });
   try {
     const hintOnly = body.action === 'complete' && body.preview === true;
-    const user = await identity(req, res, hintOnly, isMove(body));
+    // The board already fetches names for the ranked accounts as one batch.
+    const user = await identity(req, res, hintOnly || body.action === 'board', isMove(body));
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
     const result = await run(user, body, now, hintOnly);
     res.setHeader('Server-Timing', 'game;dur=' + Math.max(0, Date.now() - now));

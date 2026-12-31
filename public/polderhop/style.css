@@ -252,9 +252,6 @@ nav svg {
   width: 18px;
   fill: currentColor;
 }
-#board svg {
-  color: var(--gold);
-}
 #help {
   font-size: 25px;
   padding: 0 0 0 2px;
@@ -1243,8 +1240,7 @@ dialog summary {
     inset: max(10px, env(safe-area-inset-top)) 11px auto;
     gap: 5px;
   }
-  #lab span,
-  #board span {
+  #lab span {
     display: none;
   }
   #lab {
