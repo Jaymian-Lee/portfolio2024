@@ -1,20 +1,3 @@
-/* Follow the cabin from the canal to Pim's counter. */
-#world:has(.stall) #land {
-  --cx: calc(var(--boat-left) + var(--boat-width) * 0.45);
-  --cy: calc(var(--boat-waterline) - var(--boat-height) * 0.43);
-  transform-origin: var(--cx) var(--cy);
-  transition: transform 0.58s cubic-bezier(0.27, 0.01, 0.23, 1);
-}
-#world:has(.stall) :is(.title, .menu, .stall, #pilot, header) {
-  transition: opacity 0.24s;
-}
-body:has(dialog[open] :is(#visit, #shop)) #world:has(.stall) #land {
-  transform: translate(min(calc(50vw - var(--cx)), calc(2.5 * var(--cx))), min(calc(40vh - var(--cy)), 0px))
-    scale(3.55);
-}
-body:has(dialog[open] :is(#visit, #shop)) #world:has(.stall) :is(.title, .menu, .stall, #pilot, header) {
-  opacity: 0;
-}
 dialog[open]:has(#visit) {
   padding: 0;
   width: min(94vw, 480px);
@@ -23,27 +6,7 @@ dialog[open]:has(#visit) {
   border: 2px solid #6c849b;
   background: #122036;
   box-shadow: inset 0 0 0 3px #1f3249;
-  animation: step-aboard 0.29s 0.35s both;
   scrollbar-width: thin;
-}
-dialog[open]:has(#visit)::backdrop {
-  background: #0b0c1bbf;
-  animation: mooring-shade 0.58s both;
-}
-@keyframes mooring-shade {
-  from {
-    background: transparent;
-  }
-}
-@keyframes step-aboard {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.84);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
 }
 dialog:has(#visit) #modal-title {
   position: absolute;
@@ -237,14 +200,6 @@ dialog:has(#visit) #close:hover {
   .enter-shop {
     grid-column: 1/-1;
     min-height: 42px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  body:has(dialog[open] :is(#visit, #shop)) #world:has(.stall) #land {
-    transform: none;
-  }
-  dialog[open]:has(#visit)::backdrop {
-    animation: none;
   }
 }
 

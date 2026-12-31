@@ -87,15 +87,13 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
  <div class="stage"><canvas width="64" height="80" aria-label="Koos in je gekozen outfit"></canvas>
  <div class="try"><button data-test="timeout" aria-label="Tijd om" title="Tijd om">×</button><button data-test="win" aria-label="Goed antwoord" title="Goed antwoord">✓</button><button data-test="rare" aria-label="Legendarisch antwoord" title="Legendarisch antwoord">★</button></div>
  </div>
- <div class="choice"><h3></h3><p></p><button class="take"></button><div class="shopmsg" role="status"></div></div>
+ <div class="choice"><h3></h3><p></p><button class="take"></button><div class="record"></div><div class="shopmsg" role="status"></div></div>
  </div>
  <div class="collection"><div class="tabs">${Object.entries(tabs)
    .map(([k, name]) => '<button data-slot="' + k + '">' + name + '</button>')
    .join('')}</div>
  <div class="stock"></div></div>
- </div>
- <details class="rules"><summary>Hoe verdien ik druppels?</summary><p>Log in voor je dagvlucht om druppels te verdienen. Als gast kun je wel meedoen aan het klassement en cadeaus vrijspelen.</p><p>Maak een dagvlucht af voor <b>10 druppels</b> plus 1 per 100 punten. Eindig je om 00.00 uur op plek 1? Dan krijg je <b>10 extra druppels</b> bij je volgende bezoek.</p><p>Alleen dagvluchten tellen voor cadeaus. Voltooi 5 oefenvluchten met telkens minstens één goed antwoord en claim één keer <b>8 druppels</b> voor Proefpiloot.</p><p>De hoogste som van de dagscores van maandag t/m zondag wint <b>50 druppels</b>. Bij gelijkspel wint iedereen op plek 1. De week sluit op maandag om 00.00 uur Nederlandse tijd. Open het spel of log in voor je felicitatie en bonus.</p><p>Je kunt alles passen. Test de reacties met × (tijd om), ✓ (goed) en ★ (legendarisch). Wat je draagt verandert je score niet.</p></details>
- <div class="record"></div>${progress.canEarn ? '<button class="saveinfo" data-action="player">✓ Opgeslagen · Mijn vliegpas ›</button>' : ''}`;
+ </div>`;
   const ctx = $('canvas').getContext('2d');
   function draw(now) {
     const elapsed = (now - start) / 1800;
@@ -141,14 +139,7 @@ export function store({ root, api, update, effect, catalog, progress, gift, prev
       '" value="' +
       progress.flights +
       '"></progress>';
-    $('.record').textContent =
-      progress.owned.length +
-      ' van ' +
-      catalog.length +
-      ' verzameld · ' +
-      progress.wins +
-      '× weekwinnaar' +
-      (progress.lastWin ? ' · Laatste winst op ' + progress.lastWin.split('-').reverse().join('-') : '');
+    $('.record').textContent = `${progress.owned.length} van ${catalog.length} verzameld`;
     root
       .querySelectorAll('[data-slot]')
       .forEach((b) => b.setAttribute('aria-pressed', b.dataset.slot === slot));

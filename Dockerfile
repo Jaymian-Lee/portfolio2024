@@ -13,11 +13,11 @@ COPY . .
 COPY --from=words /app/wordlee.json ./backend/wordlee/wordlee.json
 RUN node --test scripts/redis-fixture.cjs tests/*.test.cjs && CI=true npm run build && test -s build/404.html
 
-FROM node:24-bookworm-slim AS runtime
+FROM deps AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 TZ=UTC
 COPY --from=build --chown=node:node /app/build ./build
-COPY --from=deps --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node public/polderhop/matching.mjs ./public/polderhop/matching.mjs
 COPY --chown=node:node api ./api
 COPY --from=build --chown=node:node /app/backend ./backend
 COPY --chown=node:node deployment/server.cjs ./deployment/server.cjs

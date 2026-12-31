@@ -12,14 +12,15 @@ function monday(day, offset = 0) {
 // Show actual totals, including progress beyond the last medal threshold.
 function pilotSummary(p, day) {
   const s = p.pilotStats || {};
-  const today = (Date.parse(day) - Date.parse(p.week)) / 86400000;
+  const start = Date.parse(monday(day));
+  const today = (Date.parse(day) - start) / 86400000;
   const scores = Array(7).fill(null);
-  for (const [date, entry] of Object.entries(p.days)) {
-    const index = (Date.parse(date) - Date.parse(p.week)) / 86400000;
+  for (const [date, entry] of Object.entries(p.days || {})) {
+    const index = (Date.parse(date) - start) / 86400000;
     if (index >= 0 && index < 7) scores[index] = entry.score;
   }
   return {
-    flights: s.flights || 0,
+    flights: s.flights ?? s.days ?? 0,
     days: s.days || 0,
     practice: s.practice || 0,
     best: s.best || 0,
@@ -31,6 +32,20 @@ function pilotSummary(p, day) {
     chain: Date.parse(day) - Date.parse(s.last) <= 86400000 ? s.chain || 0 : 0,
     scores,
     today,
+  };
+}
+// Public cards are read-only snapshots, including when a player hasn't opened
+// the app this week. Never run settlement, transfer guest flights or expose
+// balances, claim state, dated records or a list of purchases on a board read.
+function publicCard(p, today) {
+  const { flights, days, practice, best, points, stars, combo, correct, streak, chain, scores, today: weekday } =
+    pilotSummary(p, today);
+  const inventory = { bought: p.bought || [], flights: p.flights ?? flights };
+  return {
+    flights, days, practice, best, points, stars, combo, correct, streak, chain, scores, today: weekday,
+    wins: p.wins || 0,
+    collectionSize: catalog.filter(item => owns(item, inventory)).length,
+    medals: album(p).map(({ id, value, goal }) => [id, value, goal]),
   };
 }
 function fresh(week) {
@@ -312,4 +327,4 @@ async function inventory(user, day, order) {
   }
   throw Error('Concurrent shop update');
 }
-module.exports = { catalog, playerId, monday, prepare, inventory, land, wear, fresh, merge };
+module.exports = { catalog, playerId, monday, prepare, inventory, land, wear, fresh, merge, publicCard };

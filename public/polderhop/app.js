@@ -9,6 +9,7 @@ import { panorama } from './sky.js';
 import { localDay, scenery } from './seasons.js';
 import { ribbon, tint } from './almanac.js';
 import { pilotAnimator } from './pilot.js';
+import { practiceFlight, practiceHistory, historyKey } from './practice.mjs';
 import { gameRequest, homeRequest } from './request.js';
 const $ = (s) => document.querySelector(s);
 const main = $('main'),
@@ -243,11 +244,22 @@ async function shop(gift, preview) {
 // On phones the software keyboard may cover part of the layout viewport.
 function fitScreen() {
   const viewport = window.visualViewport;
-  const keyboard = viewport && viewport.scale === 1 && innerHeight - viewport.height > 110;
+  const keyboard = viewport && Math.abs(viewport.scale - 1) < 0.01 && innerHeight - viewport.height > 110;
   world.toggleAttribute('data-keyboard', keyboard);
-  world.style.setProperty('--available', keyboard ? viewport.height + 'px' : '100dvh');
+  world.toggleAttribute('data-short', keyboard ? viewport.height < 350 : innerHeight < 280);
+  const root = document.documentElement.style;
+  root.setProperty('--available', keyboard ? Math.floor(viewport.height) + 'px' : '100dvh');
+  root.setProperty('--view-top', keyboard ? viewport.offsetTop + 'px' : '0px');
+  if (keyboard && modal.open && modal.contains(document.activeElement)) {
+    document.activeElement.scrollIntoView({ block: 'nearest' });
+  }
 }
 window.visualViewport?.addEventListener('resize', fitScreen);
+window.visualViewport?.addEventListener('scroll', () => {
+  if (world.hasAttribute('data-keyboard')) {
+    document.documentElement.style.setProperty('--view-top', window.visualViewport.offsetTop + 'px');
+  }
+});
 fitScreen();
 const positionPilot = new ResizeObserver(() => {
   const clearance = (pilot.clientHeight - koos.clientHeight) / 2;
@@ -315,10 +327,12 @@ function fly(s, earned = 0) {
   }
 }
 const leaders = scoreboards({
-  dialog, modal, standings, cachedBoard, badge, dateLabel, escapeText,
+  dialog, modal, standings, cachedBoard, badge, dateLabel, escapeText, effect,
   ownOutfit: () => progress?.equipped, stock: () => catalog,
 });
 function home() {
+  practice = null;
+  if (daily && daily.day === localDay()) preloadPractice();
   cancelPreview();
   clearInterval(timer);
   koos.disabled = false;
@@ -366,7 +380,9 @@ function hud(s) {
   <h2>${q.title}</h2>
   ${asking ? `<p class="sub">${q.sub}</p><div class="timing"><div class="meter"><i></i></div><strong id="clock"></strong></div>` : ''}</section>`;
 }
-const helpText = btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
+const helpText = matchMedia('(pointer: coarse)').matches
+  ? 'Tik op een suggestie om aan te vullen'
+  : btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
 const hints = new Map();
 let previewTimer, previewRequest, previewVersion = 0;
 function cancelPreview() {
@@ -410,7 +426,7 @@ function preview(input, turn, explicit = false, bulk = false) {
         await previewRequest.promise.catch(() => {});
         if (!current() || busy) return;
       }
-      const s = hints.get(answer) || await requestHint(answer, turn);
+      const s = practice ? practice.check(answer) : hints.get(answer) || await requestHint(answer, turn);
       if (!current() || !s) return;
       if (explicit) return feedback(s.feedback);
       // Server-checked exact match, without disclosing rarity or reserving points.
@@ -437,7 +453,7 @@ function preview(input, turn, explicit = false, bulk = false) {
       if (explicit && current()) toast(error.message);
     }
   }
-  if (explicit || hints.has(answer)) return show();
+  if (practice || explicit || hints.has(answer)) return show();
   // Ordinary typing often takes 80–150 ms per key. A 65 ms debounce sent
   // almost every prefix, even when the user never paused for a suggestion.
   previewTimer = setTimeout(show, bulk ? 12 : 180);
@@ -486,6 +502,7 @@ function ask(s) {
       queuedAnswer = { input, answer: input.value };
       return;
     }
+    if (practice) return submitPractice(input.value);
     // Reuse a negative check only within this question. Every possible score
     // still goes to the server, including aliases normalized to a different word.
     const hint = hints.get(input.value);
@@ -509,6 +526,7 @@ function ask(s) {
       clock.className = 'urgent';
     }
     if (!time && !busy && performance.now() >= retryExpiryAt) {
+      if (practice) return submitPractice('');
       send('status', { expired: true });
     }
   }
@@ -861,12 +879,17 @@ async function account(action, fields) {
     }
     resetBoards();
     if (['logout', 'deleteProfile'].includes(action)) announced.clear();
+    deckRequest = null;
     const practiceResult = inResults && mode === 'practice' && !['logout', 'deleteProfile'].includes(action);
     // Bind any guest day flight before returning to the practice recap.
     if (practiceResult) daily = await api('status', { mode: 'daily' });
     else mode = 'daily';
     modal.close();
-    await send(inResults ? 'refresh' : 'status');
+    if (practiceResult && practice) {
+      progress = daily.progress;
+      state.profile = daily.profile;
+      finish(state);
+    } else await send(inResults ? 'refresh' : 'status');
     if (practiceResult && daily) daily.profile = state.profile;
     const linked = (practiceResult ? daily.progress?.linkedPoints : 0) || progress?.linkedPoints;
     if (returnItem && state?.profile?.signedIn) await shop(null, returnItem);
@@ -955,7 +978,126 @@ function finish(s) {
   if (s.feedback?.error) toast(s.feedback.error);
 }
 let queuedMode, queuedAnswer, reportUntil = 0;
+let deckRequest, practice;
+const played = practiceHistory();
+window.addEventListener('storage', event => {
+  if (event.key === historyKey) deckRequest = null;
+});
+function preparePractice() {
+  const now = Date.now(), day = localDay();
+  if (!deckRequest || day !== deckRequest.day || now - deckRequest.at > 30 * 60000) {
+    const promise = api('practiceDeck', { mode: 'practice', background: true, previous: played.read() });
+    deckRequest = { promise, day, at: now };
+    promise.catch(() => { if (deckRequest?.promise === promise) deckRequest = null; });
+  }
+  return deckRequest.promise;
+}
+function preloadPractice() {
+  if (navigator.onLine === false || navigator.connection?.saveData || document.hidden) return;
+  preparePractice().catch(() => {});
+}
+function warmPractice(index) {
+  const current = practice;
+  function schedule() {
+    if (window.requestIdleCallback) window.requestIdleCallback(warm, { timeout: 180 });
+    else setTimeout(warm, 20);
+  }
+  function warm(idle) {
+    if (practice !== current) return;
+    const end = performance.now() + 5;
+    do {
+      if (current.warm(index)) return;
+    } while (performance.now() < end && (!idle || idle.timeRemaining() > 2));
+    schedule();
+  }
+  schedule();
+}
+async function startPractice() {
+  const button = $('[data-action=practice]');
+  busy = true;
+  button?.setAttribute('aria-busy', 'true');
+  const label = button?.innerHTML;
+  const loading = setTimeout(() => {
+    if (button?.isConnected) button.textContent = 'Oefenvlucht ophalen…';
+  }, 150);
+  try {
+    const pack = await preparePractice();
+    deckRequest = null;
+    if (pack.day !== localDay()) throw Error('Een nieuwe dag! Start opnieuw.');
+    practice = practiceFlight(pack, daily?.profile);
+    mode = 'practice';
+    warmPractice(0);
+    showPractice(practice.ask());
+    // Prefetching, refreshing or discarding an unopened deck doesn't use it.
+    // Reserve all seven now so the next preload also avoids questions 6 and 7.
+    played.started(pack.ids);
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    busy = false;
+    clearTimeout(loading);
+    if (button?.isConnected) {
+      button.innerHTML = label;
+      button.removeAttribute('aria-busy');
+    }
+  }
+}
+function showPractice(s) {
+  state = s;
+  world.className = 'flying';
+  if (s.phase === 'ask') {
+    fly(s);
+    ask(s);
+    warmPractice(s.history.length + 1);
+    effect();
+  } else {
+    clearInterval(timer);
+    cancelPreview();
+    const gain = s.history.at(-1).points;
+    fly(s, gain);
+    result(s);
+    requestAnimationFrame(() => setTimeout(() => {
+      if (state === s) effect(gain ? 'jump' : 'miss', tier(gain));
+    }, 0));
+    if (s.phase === 'finish') syncPractice(practice, s);
+    else if (s.history.length === 5) preloadPractice();
+  }
+  window.scrollTo(0, 0);
+}
+function submitPractice(raw) {
+  const s = practice.answer(raw, performance.now() >= deadline);
+  if (!s) return;
+  if (s.feedback) return feedback(s.feedback);
+  showPractice(s);
+}
+async function syncPractice(flight, result) {
+  // A dropped connection must never block the local result. Retry when this
+  // tab comes back online. The server binds the ticket to the original user.
+  if (navigator.onLine === false) {
+    toast('Offline. Laat dit tabblad open om je oefenvlucht straks op te slaan.');
+    window.addEventListener('online', () => syncPractice(flight, result), { once: true });
+    return;
+  }
+  try {
+    const saved = await api('savePractice', {
+      mode: 'practice', day: result.day, ticket: flight.ticket, answers: flight.answers,
+    });
+    if (!saved.saved) throw Error();
+    if (practice !== flight || mode !== 'practice') return;
+    result.advances = saved.advances;
+    progress = saved.progress;
+    if ($('.summary')) {
+      const awards = $('.pilot-awards');
+      if (awards) awards.outerHTML = arrivalCard(progress, result.advances, true);
+      animatePilot(progress, result.advances, effect);
+    }
+  } catch {
+    if (navigator.onLine === false) return syncPractice(flight, result);
+    toast('Proefpiloot kon niet worden bijgewerkt.');
+  }
+}
 function openDaily() {
+  practice = null;
   mode = 'daily';
   // Only a completed, read-only report can be re-opened locally. Resuming a
   // timed question always checks the server clock.
@@ -1062,10 +1204,7 @@ async function send(action, extra = {}, initial = null) {
       const requested = queuedMode;
       queuedMode = null;
       if (requested === 'daily') openDaily();
-      else {
-        mode = 'practice';
-        send('start', { reset: true });
-      }
+      else startPractice();
     }
     showPrizes();
   }
@@ -1167,7 +1306,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Je spelnaam, scores en de gedragen outfit van Koos zijn openbaar, ook als gast. Met een account toon je ook je dagvluchtstatistieken op je vliegpas. Alle bewaarde dagpunten tellen voor het klassement aller tijden. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Je spelnaam, scores en de gedragen outfit van Koos zijn openbaar, ook als gast. Met een account zijn ook je spelstatistieken, weekgrafiek, medaillevoortgang en het aantal voorwerpen in je collectie zichtbaar op je vliegpas. Je saldo blijft privé. Alle bewaarde dagpunten tellen voor het klassement aller tijden. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : '') +
       '<a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">Privacy</a>',
   );
@@ -1211,6 +1350,10 @@ document.addEventListener('click', (e) => {
   const button = e.target.closest('[data-action]');
   if (!button) return;
   if (busy) {
+    if (!state && !queuedMode && button.dataset.action === 'pilotCard') {
+      leaders.show(button, true);
+      return;
+    }
     if (!state && !queuedMode && button.dataset.action === 'board') {
       board();
       return;
@@ -1231,15 +1374,15 @@ document.addEventListener('click', (e) => {
       openDaily();
       break;
     case 'practice':
-      mode = 'practice';
-      send('start', { reset: true });
+      startPractice();
       break;
     case 'next':
       if (state.phase === 'finish') {
         world.className = 'final';
         finish(state);
         window.scrollTo(0, 0);
-      } else send('next');
+      } else if (practice) showPractice(practice.ask());
+      else send('next');
       break;
     case 'panorama':
       arrive(state);
@@ -1259,6 +1402,12 @@ document.addEventListener('click', (e) => {
       break;
     case 'pilotCard':
       leaders.show(button);
+      break;
+    case 'pilotMedals':
+      leaders.showMedals();
+      break;
+    case 'backPilot':
+      leaders.backToPass();
       break;
     case 'backBoard':
       leaders.back();

@@ -22,7 +22,7 @@ export function homeRequest() {
 // so a lost response after a commit returns the saved result on the retry.
 export async function gameRequest(data, abort) {
   const body = JSON.stringify(data);
-  const retryable = ['status', 'board', 'shop'].includes(data.action) ||
+  const retryable = ['status', 'board', 'shop', 'savePractice'].includes(data.action) ||
     (data.action === 'start' && !data.reset) ||
     (data.turn && ['answer', 'next'].includes(data.action));
   for (let attempt = 0; ; attempt++) {
@@ -61,7 +61,7 @@ export async function gameRequest(data, abort) {
       abort?.removeEventListener('abort', cancel);
     }
     if (response?.status === 401) {
-      location.reload();
+      if (data.action !== 'practiceDeck' && data.action !== 'savePractice') location.reload();
       throw Error('Je sessie is verlopen. Log opnieuw in.');
     }
     if (response?.status === 429) throw Error('Even rustig aan. Probeer het over een minuut.');

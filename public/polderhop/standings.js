@@ -1,4 +1,6 @@
 import { paintPilot } from './pilot.js';
+import { activatePass, flightPass } from './flightpass.js';
+import { publicAlbum } from './medals.js';
 
 const periods = {
   today: 'Vandaag', yesterday: 'Gisteren', week: 'Deze week',
@@ -7,7 +9,7 @@ const periods = {
 const fmt = n => n.toLocaleString('nl-NL');
 const medal = n => `<strong class="place podium-${n}">${n <= 3 ? n : '#' + n}</strong>`;
 
-export function scoreboards({ dialog, modal, standings, cachedBoard, badge, dateLabel, escapeText, ownOutfit, stock }) {
+export function scoreboards({ dialog, modal, standings, cachedBoard, badge, dateLabel, escapeText, ownOutfit, stock, effect }) {
   const views = new Map();
   let current;
   const outfit = row => (row.me && ownOutfit()) || row.card?.equipped || row.equipped || {};
@@ -65,7 +67,8 @@ export function scoreboards({ dialog, modal, standings, cachedBoard, badge, date
     </aside>`;
   }
   function paintDock(data, target = document.querySelector('.dock-list')) {
-    if (!data || !target?.isConnected || !target.offsetWidth || target.matches(':focus-within')) return;
+    // The compact sign can expand to the full board on rotation without a new request.
+    if (!data || !target?.isConnected || target.matches(':focus-within')) return;
     target.innerHTML = data.rows?.length
       ? rows(data.rows.slice(0, 3), 'dock')
       : '<p>Vlieg jij als eerste?</p>';
@@ -126,36 +129,67 @@ export function scoreboards({ dialog, modal, standings, cachedBoard, badge, date
     }
   }
 
-  function show(button) {
+  function show(button, waiting = false) {
     const { view, index } = button.dataset;
     const { list, period, offset } = views.get(view);
-    const { name, score, place, card, me } = list[index];
-    const gear = outfit(list[index]);
+    current = { row: list[index], period, offset, index, scroll: modal.scrollTop, fromBoard: view === 'board' };
+    if (!waiting) return showPass();
+    // The initial dock snapshot contains only names, scores and outfits.
+    // Never open another pilot if positions change while status is loading.
+    const selected = current;
+    dialog('Vliegpas', '<p role="status">Vliegpas ophalen…</p>');
+    const status = modal.querySelector('[role=status]');
+    standings().then(data => {
+      if (!modal.open || !status.isConnected || current !== selected) return;
+      const row = data.rows.find(r => r.name === selected.row.name && r.score === selected.row.score);
+      if (!row) return open();
+      current.row = row;
+      showPass();
+    }).catch(() => { status.textContent = 'Vliegpas niet beschikbaar. Probeer het opnieuw.'; });
+  }
+  function showPass(backFromAlbum = false) {
+    const { row, period, fromBoard } = current;
+    const { name, score, place, card, me } = row;
+    const gear = outfit(row);
     const items = ['pilot', 'balloon', 'basket'].map(slot =>
       stock()?.find(item => item.slot === slot && item.id === gear[slot])?.name,
     ).filter(Boolean);
-    current = { period, offset, index, scroll: modal.scrollTop, fromBoard: view === 'board' };
-    const stats = card && [
-      ['Dagvluchten', fmt(card.days)], ['Dagrecord', fmt(card.best) + ' pt'],
-      ['Gemiddeld', fmt(Math.round(card.points / card.days)) + ' pt'], ['Totaal', fmt(card.points) + ' pt'],
-      ['Langste reeks', fmt(card.streak) + (card.streak === 1 ? ' dag' : ' dagen')], ['100 punten', fmt(card.stars) + '×'],
-    ];
+    const outfitLabel = items.length ? `<div class="pass-outfit">${items.map(escapeText).join(' · ')}</div>` : '';
+    const back = `<button class="small" data-action="backBoard">‹ ${fromBoard ? 'Terug naar klassement' : 'Bekijk klassement'}</button>`;
+    const title = escapeText(name) + (me ? ' (jij)' : '');
+    if (card?.medals) {
+      const medals = current.medals ??= card.medals.map(([id, value, goal]) => ({ id, value, goal }));
+      const p = { stats: card, wins: card.wins, collectionSize: card.collectionSize, medals, equipped: gear };
+      const rank = `${periods[period]} #${fmt(place)} · ${fmt(score)} pt`;
+      dialog('Vliegpas', `<div class="passport public-pass">
+        ${flightPass(p, title, null, rank)}${outfitLabel}${back}</div>`);
+      activatePass(modal, p, effect);
+      modal.scrollTop = backFromAlbum ? current.passScroll : 0;
+      modal.querySelector(backFromAlbum ? '.album-link' : '.pass-pilot').focus({ preventScroll: true });
+      return;
+    }
     dialog('Vliegpas', `<div class="public-pass">
       <div class="pass-sky"><canvas width="64" height="80" aria-hidden="true"></canvas>
-        <div><h3>${escapeText(name)}${me ? ' (jij)' : ''}</h3>
+        <div><h3>${title}</h3>
         <span>${periods[period]}</span><strong>${medal(place)} ${fmt(score)} pt</strong></div>
       </div>
-      ${items.length ? `<div class="pass-outfit">${items.map(escapeText).join(' · ')}</div>` : ''}
-      ${card ? `<dl>${stats.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`
-        : '<p>Gastnamen wisselen per dag of week. Alleen de score van deze periode telt hier mee.</p>'}
-      <button class="small" data-action="backBoard">‹ ${current.fromBoard ? 'Terug naar klassement' : 'Bekijk klassement'}</button>
+      ${outfitLabel}
+      <p>Gastnamen wisselen per dag of week. Alleen de score van deze periode telt hier mee.</p>
+      ${back}
     </div>`);
     modal.scrollTop = 0;
     greet(modal.querySelector('.public-pass canvas'), gear);
     modal.querySelector('[data-action=backBoard]').focus({ preventScroll: true });
   }
+  function showMedals() {
+    current.passScroll = modal.scrollTop;
+    dialog('Prestaties', publicAlbum(escapeText(current.row.name), current.medals), 'medal');
+    modal.scrollTop = 0;
+    modal.querySelector('.award-list').focus({ preventScroll: true });
+  }
   return {
-    sign, rows, refresh, open, show, paint, paintDock, flight,
+    sign, rows, refresh, open, show, paint, paintDock, flight, showMedals,
+    backToPass: () => showPass(true),
     back: () => open(current.period, current.offset, current.fromBoard && current),
     page: offset => open(views.get('board').period, offset),
   };

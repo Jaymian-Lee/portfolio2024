@@ -31,15 +31,14 @@ function stats(p, nextTitle) {
     ['Zeldzaam of hoger op rij', s.combo],
     ['Langste dagreeks', days(s.streak)],
     ['Gewonnen weken', fmt(p.wins)],
-    ['In je collectie', fmt(p.owned.length)],
+    [p.owned ? 'In je collectie' : 'In collectie', fmt(p.collectionSize ?? p.owned.length)],
     ['Volgende titel', nextTitle || 'Maximaal'],
   ];
   return `<dl>${lines.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
-    <dl class="training"><div><dt>Oefenvluchten</dt><dd>${fmt(s.practice)}</dd></div></dl>
-    <p>Alleen voor Proefpiloot · Voltooi 5 oefenvluchten met minstens één goed antwoord per vlucht.</p>`;
+    <dl class="training"><div><dt>Oefenvluchten</dt><dd>${fmt(s.practice)}</dd></div></dl>`;
 }
 
-export function flightPass(p, name, place) {
+export function flightPass(p, name, place, publicRank = '') {
   const s = p.stats;
   const count = p.medals.filter((m) => m.id !== 'trainer' && m.value === m.goal).length;
   const rank = count === 15 ? titles.length - 1 : Math.floor(count / 4);
@@ -55,7 +54,7 @@ export function flightPass(p, name, place) {
   return `<div class="pass-scene">
     <div><span>${icon('star')}${titles[rank]}</span>
       <strong>${name}</strong>
-      <small>${place ? 'Vandaag #' + fmt(place) : target}</small>
+      <small>${publicRank || (place ? 'Vandaag #' + fmt(place) : target)}</small>
       <output class="pass-quip"></output>
     </div>
     <button class="pass-pilot" aria-label="Laat je piloot juichen" title="Laat je piloot juichen"><canvas width="64" height="80"></canvas></button>
@@ -65,9 +64,9 @@ export function flightPass(p, name, place) {
     <button aria-pressed="true" aria-controls="pass-overview">Overzicht</button>
     <button aria-pressed="false" aria-controls="pass-stats">Statistieken</button>
   </div>
-  <div id="pass-overview">${albumLink(p)}${nextMedal(p)}${week(s)}</div>
+  <div id="pass-overview">${albumLink(p, !!publicRank)}${nextMedal(p)}${week(s)}</div>
   <div id="pass-stats" hidden>${stats(p, titles[rank + 1])}</div>
-  <button data-action="shop" class="pass-shop"><span>${drop} ${drops(p.coins)}</span> Winkel ›</button>`;
+  ${publicRank ? '' : `<button data-action="shop" class="pass-shop"><span>${drop} ${drops(p.coins)}</span> Winkel ›</button>`}`;
 }
 
 export function activatePass(root, p, effect) {

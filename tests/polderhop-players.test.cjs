@@ -257,7 +257,9 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.deepEqual(again.posted, claimed.posted);
   const [pilot] = (await b.send('board')).rows;
   assert.deepEqual(pilot, { name: 'LeeMaaster', score: 700, place: 1, me: true,
-    card: { days: 1, points: 700, best: 700, streak: 1, stars: 7, equipped: again.progress.equipped } });
+    card: { ...again.progress.stats, wins: again.progress.wins, collectionSize: again.progress.owned.length,
+      medals: again.progress.medals.map(({ id, value, goal }) => [id, value, goal]),
+      equipped: again.progress.equipped } });
   assert.equal(scores.size, 1);
   assert.equal(counts['score:700'], 1);
   await b.send('logout');
@@ -289,21 +291,33 @@ test('guest finish, account claim, second device, ranking and logout', async (t)
   assert.ok(!mini.rows[1].card);
 });
 
-test('all-time and weekly profiles share only public daily stats, never a guest wallet or account fields', async () => {
+test('public passes show the current week and medal progress without private wallet or account fields', async t => {
+  let now = Date.parse('2026-12-31T12:00Z');
+  t.mock.method(Date, 'now', () => now);
   store.clear();
   scores.clear();
   const viewer = client(), account = hash('pilot'), guest = hash('device');
-  viewer.connect(account);
   const card = { days: 3, best: 200, points: 400, streak: 2, stars: 1,
     equipped: { pilot: 'daisy', balloon: 'tulip', basket: 'reed' } };
   store.set(profileKey(account), JSON.stringify({ name: 'Piloot', credential: 'private' }));
   store.set('polderhop:purse:a' + account, JSON.stringify({
-    dailyOnly: true, pilotStats: { ...card, dates: ['2026-12-30'], practice: 12 },
+    dailyOnly: true, pilotStats: { ...card, dates: ['2026-12-30'], practice: 12, flights: 3,
+      last: '2026-12-30', chain: 2, correct: 6, combo: 1 },
+    wins: 2, bought: ['melon'], claimed: ['takeoff'], week: '2026-12-28',
+    days: { '2026-12-29': { score: 0 }, '2026-12-30': { score: 200, earned: 12 } },
     equipped: { ...card.equipped, hidden: true }, coins: 25, prizes: ['private'],
   }));
   scores.set('a' + account, 400);
   const all = await viewer.send('board', { allTime: true });
-  assert.deepEqual(all.rows, [{ name: 'Piloot', score: 400, place: 1, me: true, card }]);
+  const { medals, collectionSize } = all.rows[0].card;
+  assert.ok(collectionSize > 0);
+  assert.equal(medals.length, 16);
+  assert.ok(medals.every(m => m.length === 3 && typeof m[0] === 'string' && m[1] <= m[2]));
+  assert.deepEqual(medals.find(([id]) => id === 'trainer'), ['trainer', 5, 5]);
+  assert.deepEqual(all.rows, [{ name: 'Piloot', score: 400, place: 1, me: false,
+    card: { ...card, medals, collectionSize, flights: 3, practice: 12, chain: 2, combo: 1,
+      correct: 6, wins: 2, scores: [null, 0, 200, null, null, null, null], today: 3 } }]);
+  assert.doesNotMatch(JSON.stringify(all.rows), /private|credential|claimed|coins|earned|prizes|melon|dates/);
   scores.set('g' + guest, 90);
   store.set('polderhop:purse:g' + guest, JSON.stringify({
     equipped: { ...card.equipped, hidden: true }, coins: 123, pending: { days: ['private'] },
@@ -313,6 +327,13 @@ test('all-time and weekly profiles share only public daily stats, never a guest 
   assert.deepEqual(week.rows[1], {
     name: guestName(guest, week.day), score: 90, place: 2, me: false, equipped: card.equipped,
   });
+  const snapshot = [...store];
+  now = Date.parse('2027-01-04T12:00Z');
+  const previous = await viewer.send('board', { week: true, yesterday: true });
+  assert.equal(previous.rows[0].card.today, 0);
+  assert.equal(previous.rows[0].card.chain, 0);
+  assert.deepEqual(previous.rows[0].card.scores, Array(7).fill(null));
+  assert.deepEqual([...store], snapshot);
   store.clear();
   scores.clear();
 });
@@ -380,4 +401,68 @@ test('verified Supabase identity binds a guest flight to the account, resumes on
   assert.equal(retry.profile.provider, 'supabase');
   assert.deepEqual(retry.history, result.history);
   assert.deepEqual(verifications, [true, true]);
+});
+
+test('offline practice has one device-bound receipt, never credits daily scores or accepts made-up answers', async () => {
+  const { norm } = require('../backend/polderhop/game');
+  const { practiceFlight } = await import('../public/polderhop/practice.mjs');
+  const player = client(), other = client();
+  const id = hash(nonce());
+  store.set(profileKey(id), JSON.stringify({ name: 'Oefenpiloot' }));
+  player.connect(id);
+  const before = [...scores];
+  const daily = await player.send('start');
+  const pack = await player.send('practiceDeck', { mode: 'daily', ids: [79] });
+  assert.equal(pack.deck.length, 7);
+  assert.deepEqual(pack.ids.map(id => questions[id].title), pack.deck.map(q => q.question.title));
+  const nextPack = await player.send('practiceDeck', { previous: { round: 1, recent: pack.ids } });
+  assert.ok(nextPack.ids.every(id => !pack.ids.includes(id)));
+  assert.ok(!pack.deck.some(r => r.question.title === daily.question.title));
+  const game = practiceFlight(structuredClone(pack), {});
+  const { ticket, answers } = game;
+  for (let i = 0; i < 7; i++) {
+    game.ask();
+    game.warm(i);
+    const input = pack.deck[i].rows[0][0];
+    assert.equal(game.check(input).exact, true);
+    const s = game.answer(input, i === 1);
+    assert.equal(s.history[i].answer, i === 1 ? '' : input);
+    assert.equal(answers[i], i === 1 ? null : norm(input));
+    assert.equal(s.phase, i < 6 ? 'result' : 'finish');
+  }
+  const payload = { ticket, answers, score: 9999, mode: 'daily' };
+  assert.deepEqual(await other.send('savePractice', payload), { saved: false });
+  for (const bad of [[], answers.slice(1), [123, ...answers.slice(1)], ['xyzzzzzzzz', ...answers.slice(1)]])
+    assert.deepEqual(await player.send('savePractice', { ...payload, answers: bad }), { saved: false });
+  const result = await player.send('savePractice', payload);
+  assert.equal(result.saved, true);
+  assert.equal(result.progress.flights, 0);
+  const retry = await player.send('savePractice', payload);
+  assert.equal(retry.saved, true);
+  assert.equal(JSON.parse(store.get('polderhop:purse:a' + id)).pilotStats.practice, 1);
+  assert.deepEqual([...scores], before);
+  assert.equal((await player.send('status')).turn, daily.turn);
+});
+
+test('a visitor can read progress but only the owner can shop or claim rewards', async () => {
+  const { flightPass } = await import('../public/polderhop/flightpass.js');
+  const { publicAlbum } = await import('../public/polderhop/medals.js');
+  const { publicCard, fresh } = require('../backend/polderhop/progress');
+  const { album } = require('../backend/polderhop/medals');
+  const p = fresh('2026-12-28');
+  p.pilotStats = { days: 1, flights: 1, best: 280, practice: 2 };
+  const stats = publicCard(p, '2026-12-31');
+  const medals = stats.medals.map(([id, value, goal]) => ({ id, value, goal }));
+  const guest = flightPass({ stats, wins: 0, medals, collectionSize: stats.collectionSize },
+    'Rik', null, 'Vandaag #1 · 280 pt');
+  assert.match(guest, /Dagvluchten deze week/);
+  assert.match(guest, /Statistieken/);
+  assert.match(guest, /data-action="pilotMedals"/);
+  const list = publicAlbum('Rik', medals);
+  assert.equal(list.match(/class="award-row/g).length, 16);
+  assert.doesNotMatch(guest + list, /druppel|claim|data-medal=|data-action="(?:medals|shop|logout)"/i);
+  const own = flightPass({ stats, wins: 0, medals: album(p), owned: [], coins: 32 }, 'Rik', 1);
+  assert.match(own, /32 druppels/);
+  assert.match(own, /data-action="medals"/);
+  assert.match(own, /Claim/);
 });

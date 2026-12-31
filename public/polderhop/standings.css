@@ -180,8 +180,8 @@
 }
 .chart-pilot canvas { image-rendering: pixelated; width: 40px; height: 50px }
 @media (prefers-reduced-motion: no-preference) {
-  .pilot-row canvas, .chart-pilot canvas { transition: translate 150ms ease-out }
-  .pilot-row:is(:hover, :focus-within) canvas,
+  #rows .pilot-row canvas, .chart-pilot canvas { transition: translate 150ms ease-out }
+  #rows .pilot-row:is(:hover, :focus-within) canvas,
   .chart-pilot:is(:hover, :focus-visible) canvas { translate: 0 -2px }
 }
 .place {
@@ -232,19 +232,18 @@
 .pass-sky > div { min-width: 0 }
 .pass-sky span { color: var(--muted) }
 .pass-sky strong:not(.place) { display: flex; align-items: center; gap: 6px; color: var(--gold); font: 28px/1 Pixel,monospace; margin-top: 5px }
-.public-pass dl { display: grid; grid-template-columns: repeat(2,1fr); gap: 2px }
-.public-pass dl div { background: #203150; padding: 9px 12px }
-.public-pass dt { color: var(--muted); font-size: 13px }
-.public-pass dd { margin: 2px 0 0; font: 26px/1 Pixel,monospace }
-.public-pass button { width: 100% }
+.public-pass [data-action=backBoard] { width: 100% }
+.guest-album .shelf h3 { overflow-wrap: anywhere }
+.guest-album .award-row:not(:has(> b)) > div { grid-column: 2 / -1 }
 @media (max-width: 1150px) {
   .score-dock { right: 3vw }
   .dock-list .pilot-row { padding-inline: 1px; gap: 4px }
   .dock-list .pilot-row small { display: none }
   .dock-list canvas { width: 29px; height: 24px }
 }
-@media (min-width: 800px) and (max-width: 929px) {
-  .score-dock { width: min(212px, calc(50vw - 238px)); right: 26px; bottom: 18dvh }
+@media (min-width: 744px) and (max-width: 929px) {
+  .menu { max-width: 350px }
+  .score-dock { width: min(212px, calc(50vw - 210px)); right: 26px; bottom: 18dvh }
   .dock-link span:first-child { font-size: 17px; gap: 4px }
   .dock-link .sprite { width: 21px; height: 21px }
   .dock-list .pilot-row { font-size: 11px }
@@ -252,7 +251,7 @@
   .dock-list .pilot-row button { gap: 2px }
   .dock-list canvas { width: 25px; height: 21px }
 }
-@media (max-width: 799px) {
+@media (max-width: 743px) {
   .score-dock {
     position: relative;
     grid-area: 2 / 1;
@@ -285,8 +284,6 @@
   .pilot-row { padding-inline: 3px; gap: 5px }
   .pilot-row canvas { width: 32px; height: 27px }
   .pass-sky { gap: 10px; padding: 10px }
-  .public-pass dl div { padding: 9px 6px }
-  .public-pass dt { font-size: 12px }
   .rank-pages { font-size: 11px }
   .rank-pages button { padding-inline: 5px; font-size: 16px }
 }

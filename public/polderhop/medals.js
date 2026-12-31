@@ -41,14 +41,14 @@ const shapes = {
 export function icon(key) {
   return `<svg viewBox="0 0 16 16" aria-hidden="true">${shapes[key] ? `<path fill="currentColor" d="${shapes[key]}"/>` : `<use href="badges.svg#${key}"/>`}</svg>`;
 }
-const ready = (m) => m.value === m.goal && !m.claimed;
+const ready = (m) => m.value === m.goal && m.claimed === false;
 const ratio = (m) => m.value / m.goal;
 const sum = (ms) => ms.filter(ready).reduce((n, m) => n + m.amount, 0);
 const completed = (ms) => ms.filter((m) => m.value === m.goal).length;
 const fmt = (n) => n.toLocaleString('nl-NL');
 function medal(m) {
   const [title, , color, key] = marks[m.id];
-  return `<span title="${title}" class="patch hue${color} ${ready(m) ? 'shiny' : m.claimed ? 'won' : 'locked'}"><i>${icon(key)}</i></span>`;
+  return `<span title="${title}" class="patch hue${color} ${ready(m) ? 'shiny' : m.value === m.goal ? 'won' : 'locked'}"><i>${icon(key)}</i></span>`;
 }
 function meter(value, goal) {
   return `<span class="starbar"><i style="--pct:${(100 * value) / goal}%"></i></span>`;
@@ -70,16 +70,16 @@ export function nextMedal(p) {
  <div><strong>${title}</strong><span>${fmt(m.value)} / ${fmt(m.goal)}</span>
  ${meter(m.value, m.goal)}<small>${description}</small></div></div>`;
 }
-export function albumLink(p) {
+export function albumLink(p, visiting = false) {
   const ms = p?.medals;
   if (!ms) return '';
   const n = completed(ms),
     amount = sum(ms);
   const preview = [...ms].sort((a, b) => ratio(b) - ratio(a)).slice(0, 4);
-  return `<button class="album-link" data-action="medals">
+  return `<button class="album-link" data-action="${visiting ? 'pilotMedals' : 'medals'}">
  <span class="patches">${preview.map(medal).join('')}</span>
  <span>Prestaties · ${n}/${ms.length}${meter(n, ms.length)}
- <small>${amount ? 'Claim ' + drops(amount) : 'Bekijk je medailles'} ›</small></span></button>`;
+ <small>${visiting ? 'Bekijk medailles' : amount ? 'Claim ' + drops(amount) : 'Bekijk je medailles'} ›</small></span></button>`;
 }
 export function arrivalCard(p, advances = [], practice = false) {
   if (!p?.medals) return '';
@@ -172,9 +172,11 @@ export function animatePilot(p, advances, effect) {
   );
 }
 
-function row(m) {
+function row(m, visiting = false) {
   const [title, subtitle] = marks[m.id];
-  const action = ready(m)
+  const action = visiting
+    ? (m.value === m.goal ? '<b>✓ Behaald</b>' : '')
+    : ready(m)
     ? `<button class="primary" data-medal="${m.id}" aria-label="Claim ${drops(m.amount)} voor ${title}">Claim<br>+${m.amount} ${drop}</button>`
     : m.claimed
       ? '<b>✓ Binnen</b>'
@@ -182,6 +184,22 @@ function row(m) {
   return `<article class="award-row ${ready(m) ? 'lit' : ''}">${medal(m)}
  <div><h3>${title}</h3><p>${subtitle}</p>
  <div class="fraction">${meter(m.value, m.goal)}${m.id === 'week' || m.id === 'tulips' ? 'Beste ' : ''}${fmt(m.value)} / ${fmt(m.goal)}</div></div>${action}</article>`;
+}
+export function publicAlbum(name, ms) {
+  const n = completed(ms);
+  const groups = [
+    ['Behaald', ms.filter(m => m.value === m.goal)],
+    ['Op weg', ms.filter(m => m.value < m.goal).sort((a, b) => ratio(b) - ratio(a))],
+  ];
+  return `<div id="album" class="guest-album">
+    <div class="shelf"><div><h3>${name} · ${n} van ${ms.length}</h3>${meter(n, ms.length)}</div>
+      <span class="shelf-star">${icon('star')}</span></div>
+    <div class="award-list" tabindex="0" aria-label="Medailles">
+      ${groups.map(([label, group]) => group.length
+        ? `<h4>${label} · ${group.length}</h4>${group.map(m => row(m, true)).join('')}` : '').join('')}
+    </div>
+    <div class="album-actions"><button data-action="backPilot">‹ Vliegpas</button>
+      <button data-action="backBoard">Klassement ›</button></div></div>`;
 }
 export function openAlbum({ dialog, progress, api, update, effect }) {
   dialog(
@@ -214,7 +232,7 @@ export function openAlbum({ dialog, progress, api, update, effect }) {
       ['Verzameld', ms.filter((m) => m.claimed)],
     ]
       .map(([label, group]) =>
-        group.length ? `<h4>${label} · ${group.length}</h4>${group.map(row).join('')}` : '',
+        group.length ? `<h4>${label} · ${group.length}</h4>${group.map(m => row(m)).join('')}` : '',
       )
       .join('');
   }

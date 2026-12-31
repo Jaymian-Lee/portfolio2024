@@ -2,7 +2,9 @@
 const { identity, accountAction, guestName, profileKey } = require('./identity');
 const { advance, preview, nonce, dayKey, closesAt, report, scaleFor } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit, ensurePolderhopTotals } = require('../kv');
-const { catalog, playerId, monday, prepare, inventory } = require('./progress');
+const { catalog, playerId, monday, prepare, inventory, publicCard } = require('./progress');
+const { practiceDeck, savePractice } = require('./practice');
+const gzip = require('node:util').promisify(require('node:zlib').gzip);
 const authActions = ['begin', 'verify', 'logout', 'deleteProfile'];
 const hits = new Map();
 let reset = 0,
@@ -46,15 +48,14 @@ async function publicPilots(day, ids, grouped) {
     id, outfit(JSON.parse(data[2 * accounts.length + i] || 'null')),
   ]));
   const pilots = new Map();
+  const today = dayKey(Date.now());
   accounts.forEach((id, i) => {
     const name = JSON.parse(data[2*i] || 'null')?.name;
     if (!name) return;
     const p = JSON.parse(data[2*i+1] || 'null');
     const pilot = { name };
     if (p?.dailyOnly && p.pilotStats?.days) {
-      // Whitelist game stats only. Never return the wallet, login ID or dated history.
-      const { days, points = 0, best = 0, streak = 0, stars = 0 } = p.pilotStats;
-      pilot.card = { days, points, best, streak, stars, equipped: outfit(p) };
+      pilot.card = { ...publicCard(p, today), equipped: outfit(p) };
     } else if (p?.equipped) pilot.equipped = outfit(p);
     pilots.set(id, pilot);
   });
@@ -129,6 +130,8 @@ async function dailyPlayer(prefix, user, action) {
 }
 async function run(user, body, now, hintOnly) {
   let day = dayKey(now);
+  if (body.action === 'practiceDeck') return practiceDeck(user, day, await getSeed(), body.previous);
+  if (body.action === 'savePractice') return savePractice(user, body, day);
   if (body.action === 'seenPrizes') {
     if (user.account) await inventory(user, day, body);
     return { ok: true };
@@ -277,11 +280,13 @@ module.exports = async function polderhop(req, res) {
   // Typing hints must not consume the request allowance for real answers.
   const ip = req.headers['x-real-ip'] || req.socket?.remoteAddress;
   const auth = authActions.includes(body?.action);
-  const bucket = auth ? 'account:' + ip : body?.action === 'complete' ? 'hint:' + ip : ip;
+  const deck = body?.action === 'practiceDeck';
+  const bucket = deck ? 'practiceDeck:' + ip : auth ? 'account:' + ip : body?.action === 'complete' ? 'hint:' + ip : ip;
   hits.set(bucket, (hits.get(bucket) || 0) + 1);
-  if (hits.get(bucket) > (auth ? 40 : 240)) return res.status(429).json({ error: 'rate' });
+  if (hits.get(bucket) > (deck ? 24 : auth ? 40 : 240)) return res.status(429).json({ error: 'rate' });
   if (
     ![
+      'practiceDeck', 'savePractice',
       'status',
       'board',
       'start',
@@ -294,16 +299,23 @@ module.exports = async function polderhop(req, res) {
       'seenPrizes',
       ...authActions,
     ].includes(body?.action) ||
-    JSON.stringify(body).length > (body.action === 'verify' ? 32768 : 1024)
+    JSON.stringify(body).length > (body.action === 'verify' ? 32768 : body.action === 'savePractice' ? 2048 : 1024)
   )
     return res.status(400).json({ error: 'action' });
   try {
     const hintOnly = body.action === 'complete' && body.preview === true;
     // The board already fetches names for the ranked accounts as one batch.
-    const user = await identity(req, res, hintOnly || body.action === 'board', isMove(body));
+    const user = await identity(req, res, deck || hintOnly || body.action === 'board', isMove(body));
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
     const result = await run(user, body, now, hintOnly);
     res.setHeader('Server-Timing', 'game;dur=' + Math.max(0, Date.now() - now));
+    if (deck && (req.headers['accept-encoding'] || '').split(',').some(t => /^gzip(?:;\s*q=1)?$/i.test(t.trim()))) {
+      const bytes = await gzip(JSON.stringify(result), { level: 2 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', bytes.length);
+      return res.status(200).end(bytes);
+    }
     return res.status(200).json(result);
   } catch (error) {
     if (error.status === 401) {

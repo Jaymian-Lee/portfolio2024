@@ -15,14 +15,7 @@ function closesAt(day) {
 }
 const hash = (s) => createHash('sha256').update(s).digest().readUInt32LE(0);
 const nonce = () => randomBytes(16).toString('hex');
-const norm = (s) =>
-  s
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/ĳ/g, 'ij')
-    .replace(/ø/g, 'o')
-    .replace(/[^a-z0-9]/g, '');
-const labels = ['Tijd om', 'Veelgehoord', 'Bekend', 'Origineel', 'Bijzonder', 'Zeldzaam', 'Legendarisch'];
+const { norm, labels, prepareSearch, suggest, match, noMatch } = require('../../public/polderhop/matching.mjs');
 const classic = [0, 5, 10, 15, 20, 25, 30];
 const expanded = [0, 10, 20, 35, 50, 70, 100];
 // Existing flights, including those saved before the update, keep their scale.
@@ -53,6 +46,7 @@ const current = Object.values(themes).map((ids, i) => {
   return ids.map((id) => questions[id]);
 });
 for (const q of questions) {
+  q.surnames = themes.people.includes(q.id) || q.id === 126 || q.id === 141;
   q.entries = new Map();
   q.byId = new Map();
   // The compiled dictionary encodes rarity in the original five-point steps.
@@ -85,51 +79,41 @@ function tierFor(q, item, day) {
 function examplesFor(q, day) {
   return day && day === q.previous?.day ? q.previous.representatives : q.representatives;
 }
-// Lazy for scripts and tests. The production server primes these before listening.
-function prepareSearch(q) {
-  if (q.search) return;
-  // Keep alternative spellings tied to the original score and counter.
-  q.search = new Map(q.entries);
-  const variants = new Map();
-  q.firstWords = new Map();
-  for (const v of q.byId.values()) {
-    const title = v.name.replace(/^(de|het|een|the|a|an)\s+/i, '');
-    const first = norm(title.split(' ')[0]);
-    if (first.length >= 5 && first !== norm(title) && !q.firstWords.has(first))
-      q.firstWords.set(first, v.name);
-    const choices = [title, title.replace(/\s+en\s+|&/gi, ''), title.replace(/&/g, ' en ')];
-    if (themes.people.includes(q.id) || q.id === 126 || q.id === 141) {
-      const last = title.split(' ').at(-1);
-      if (norm(last).length >= 4) choices.push(last);
-    }
-    for (const variant of choices) {
-      const key = norm(variant);
-      if (key && !q.entries.has(key))
-        variants.set(key, variants.has(key) && variants.get(key) !== v ? null : v);
-    }
-  }
-  for (const [key, v] of variants) if (v) q.search.set(key, v);
-  // Group by the first two letters without changing tie order or exposing
-  // any answers to the client. Most keystrokes now examine a single bucket.
-  q.completions = new Map();
-  for (const entry of [...q.search].sort((a, b) => a[1].tier - b[1].tier)) {
-    const bucket = entry[0].slice(0, 2);
-    if (!q.completions.has(bucket)) q.completions.set(bucket, []);
-    q.completions.get(bucket).push(entry);
-  }
-}
 const schedules = new Map();
-function route(day, seed, practice = '') {
+// Prefer a different kind of question when several unused prompts fit.
+// In particular, two different regions or letter filters can feel identical.
+const related = new Map([
+  [0, 5, 6, 148, 141, 168], [1, 102, 147], [2, 149, 150, 151, 137],
+  [104, 109, 110], [105, 106, 107, 108], [152, 153], [154, 155], [156, 157],
+  [49, 90, 158], [88, 144], [82, 85, 87, 95, 134], [128, 138, 139, 183],
+  [112, 113, 114, 115, 116], [117, 118, 119], [162, 163, 164, 165, 166, 167],
+  [73, 76, 169], [142, 159, 170, 171], [92, 123, 135], [98, 129, 172, 173],
+].flatMap(group => group.map(id => [id, group[0]])));
+function practiceRoute(day, seed, ticket, previous) {
+  const daily = new Set(route(day, seed));
+  const recent = Array.isArray(previous?.recent) ? previous.recent.slice(-210) : [];
+  const round = Number.isSafeInteger(previous?.round) && previous.round >= 0 ? previous.round : 0;
+  const avoid = new Set(recent.slice(-7).map(id => related.get(id)));
+  const selected = current.map((group, i) => {
+    const options = group.filter(q => !daily.has(q.id));
+    // One draw per theme per flight. Finish a shuffled lap before reusing a
+    // prompt, and keep a rolling exclusion across the boundary between laps.
+    const n = options.length;
+    const window = Math.min(n - 1, Math.max(9, round % n));
+    const blocked = new Set(recent.slice(-7 * window));
+    const fresh = options.filter(q => !blocked.has(q.id));
+    const varied = fresh.filter(q => !related.has(q.id) || !avoid.has(related.get(q.id)));
+    // History is a preference, never a source of valid question IDs.
+    const pool = varied.length ? varied : fresh.length ? fresh : options;
+    const id = pool[hash(ticket + ':' + i) % pool.length].id;
+    if (related.has(id)) avoid.add(related.get(id));
+    return id;
+  });
+  return selected;
+}
+function route(day, seed, practice = '', previous) {
   const shuffle = (ids) => ids.sort((a, b) => hash(day + practice + a) - hash(day + practice + b));
-  if (practice) {
-    const daily = new Set(route(day, seed));
-    return shuffle(
-      current.map((group, i) => {
-        const options = group.filter((q) => !daily.has(q.id));
-        return options[hash(practice + i) % options.length].id;
-      }),
-    );
-  }
+  if (practice) return shuffle(practiceRoute(day, seed, practice, previous));
   // Keep the live day consistent for people joining before and after deployment.
   const updated = day >= '2027-01-01';
   const start = updated ? '2027-01-01' : '2026-12-30';
@@ -166,108 +150,10 @@ function route(day, seed, practice = '') {
   });
   return shuffle(selected);
 }
-// The same query is compared with many candidates. Reuse three rows (the
-// third is needed for adjacent swaps) and only compute the reachable band.
-function distanceTo(key) {
-  const size = key.length + 1;
-  let before = new Uint16Array(size), previous = new Uint16Array(size), row = new Uint16Array(size);
-  let letters = 0;
-  for (let j = 0; j < key.length; j++) letters |= 1 << (key.charCodeAt(j) & 31);
-
-  return (candidate, limit) => {
-    const miss = limit + 1;
-    if (Math.abs(candidate.length - key.length) > limit) return miss;
-    // Each character absent from the query needs at least one edit. Bit
-    // collisions only allow extra candidates through to the exact check.
-    let absent = 0;
-    for (let i = 0; i < candidate.length; i++) {
-      if (!(letters & (1 << (candidate.charCodeAt(i) & 31))) && ++absent > limit) return miss;
-    }
-    for (let j = 0; j <= Math.min(key.length, limit + 1); j++) previous[j] = j;
-    for (let i = 1; i <= candidate.length; i++) {
-      const start = Math.max(1, i - limit);
-      const end = Math.min(key.length, i + limit);
-      row[start - 1] = start === 1 ? i : miss;
-      if (end < key.length) row[end + 1] = miss;
-      let best = miss;
-      for (let j = start; j <= end; j++) {
-        let d = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + Number(candidate[i - 1] !== key[j - 1]));
-        if (i > 1 && j > 1 && candidate[i - 1] === key[j - 2] && candidate[i - 2] === key[j - 1])
-          d = Math.min(d, before[j - 2] + 1);
-        row[j] = d;
-        best = Math.min(best, d);
-      }
-      if (best > limit) return miss;
-      const spare = before;
-      before = previous;
-      previous = row;
-      row = spare;
-    }
-    return previous[key.length];
-  };
-}
 function warmQuestions() {
   for (const q of questions) prepareSearch(q);
 }
 
-function suggest(q, key) {
-  // Common prefixes and recurring typos are independent of any player's state.
-  // Bound memory per question. Never cache a score, session or a whole turn.
-  if (key.length < 2) return;
-  if (!q.recent) q.recent = new Map();
-  if (q.recent.has(key)) return q.recent.get(key);
-  const name = findSuggestion(q, key);
-  if (q.recent.size >= 128) q.recent.delete(q.recent.keys().next().value);
-  q.recent.set(key, name);
-  return name;
-}
-function findSuggestion(q, key) {
-  prepareSearch(q);
-  if (q.search.has(key)) return q.search.get(key).name;
-  const prefix = q.completions.get(key.slice(0, 2))?.find(([k]) => k.startsWith(key))?.[1].name;
-  if (prefix || key.length === 2) return prefix;
-  const distance = distanceTo(key);
-  let near;
-  const limit = key.length >= 10 ? 3 : key.length >= 6 ? 2 : key.length >= 3 ? 1 : 0;
-  let min = limit + 1;
-  for (const [k, v] of q.search) {
-    if (!limit || k.length < 3 || Math.abs(key.length - k.length) >= min) continue;
-    const d = distance(k, min - 1);
-    if (d < min) {
-      near = v.name;
-      min = d;
-      if (d === 1) return v.name;
-    }
-  }
-  if (min > 1 && key.length >= 5) {
-    for (const [first, name] of q.firstWords) if (distance(first, 1) <= 1) return name;
-  }
-  return near;
-}
-function match(q, raw) {
-  const key = norm(raw);
-  const exact = q.entries.get(key);
-  if (exact) return { exact, suggestion: exact.name };
-  prepareSearch(q);
-  const bare = norm(raw.trim().replace(/^(de|het|een|the|a|an)\s+/i, ''));
-  const keys = bare && bare !== key ? [key, bare] : [key];
-  for (const k of keys) {
-    const alias = q.search.get(k);
-    if (alias) return { suggestion: alias.name };
-  }
-  // Also understand regular plurals and common diminutives. Always confirm
-  // a heuristic match instead of silently turning it into another answer.
-  const singular = key.replace(/(tjes|jes|en|s)$/, '');
-  if (singular.length >= 3 && q.search.has(singular)) return { suggestion: q.search.get(singular).name };
-  for (const k of keys.reverse()) {
-    const suggestion = suggest(q, k);
-    if (suggestion) return { suggestion };
-  }
-  return {};
-}
-function noMatch(raw) {
-  return { error: norm(raw).length < 3 ? 'Typ nog wat letters.' : 'Niet herkend. Probeer een andere spelling.' };
-}
 // Read-only typing checks never build history/examples or advance an expired
 // turn. An alias can be exact even when the displayed spelling is different.
 function preview(g, body, now) {
@@ -295,7 +181,7 @@ function advance(old, body, day, seed, mode, player, now) {
   if (action === 'start' && (!g || (practice && body.reset))) {
     g = {
       scoring,
-      ids: route(day, seed, practice ? nonce() : ''),
+      ids: route(day, seed, practice ? nonce() : '', practice && { recent: old?.ids }),
       history: [],
       score: 0,
       turn: nonce(),

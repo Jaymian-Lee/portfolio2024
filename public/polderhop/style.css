@@ -174,7 +174,8 @@ h2 {
   justify-items: center;
   height: var(--available);
   min-height: 0;
-  padding: clamp(55px, 7vh, 86px) 12px max(3.8vh, env(safe-area-inset-bottom));
+  padding-block: max(clamp(55px, 7vh, 86px), calc(46px + env(safe-area-inset-top))) max(3.8vh, env(safe-area-inset-bottom));
+  padding-inline: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
 }
 #land,
 #world:before {
@@ -198,7 +199,9 @@ header {
   gap: 7px;
   align-items: center;
   position: absolute;
-  inset: max(16px, env(safe-area-inset-top)) 21px auto;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(var(--gutter, 21px), env(safe-area-inset-left));
+  right: max(var(--gutter, 21px), env(safe-area-inset-right));
   z-index: 3;
 }
 nav,
@@ -473,8 +476,10 @@ dialog,
   width: 26px;
   height: 28px;
 }
-.menu button:hover .sprite {
-  translate: 0 -2px;
+/* Keep the controls aligned with the scenery even during a press. */
+.home button:active,
+#world:has(.home) header button:active {
+  translate: none;
 }
 .menu .tag {
   display: flex;
@@ -1109,6 +1114,7 @@ h3 span {
 }
 dialog {
   max-width: min(94vw, 530px);
+  overscroll-behavior: contain;
   width: 100%;
   padding: 22px;
   max-height: 90dvh;
@@ -1237,7 +1243,8 @@ dialog summary {
 }
 @media (max-width: 620px) {
   header {
-    inset: max(10px, env(safe-area-inset-top)) 11px auto;
+    --gutter: 11px;
+    top: max(10px, env(safe-area-inset-top));
     gap: 5px;
   }
   #lab span {
@@ -1258,7 +1265,8 @@ dialog summary {
     flex-shrink: 0;
   }
   #world:not(.final) {
-    padding: calc(59px + env(safe-area-inset-top)) 10px max(16px, env(safe-area-inset-bottom));
+    padding-block: calc(59px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-bottom));
+    padding-inline: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
   }
   nav,
   .date {
@@ -1515,6 +1523,8 @@ dialog summary {
   }
 }
 #world[data-keyboard].flying {
+  position: fixed;
+  inset: var(--view-top) 0 auto;
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding-block: 6px;
 }
@@ -1658,8 +1668,21 @@ button[aria-busy="true"] {
   background: #453344;
 }
 @media (pointer: coarse) {
+  #message {
+    display: grid;
+    place-items: center;
+    min-height: 42px;
+    margin-top: 5px;
+    line-height: 1.25;
+  }
+  .ask button {
+    min-width: 70px;
+    padding-inline: 8px;
+  }
   #message #suggestion {
     min-height: 42px;
+    min-width: 0;
+    line-height: 1.1;
   }
   #message #suggestion:before {
     content: 'Vul aan';
@@ -1968,4 +1991,71 @@ body:has(#world > main > .home) {
     min-height: 36px;
     padding-block: 2px;
   }
+}
+
+#world[data-keyboard] + dialog:has(input) {
+  top: calc(var(--view-top) + 5px);
+  bottom: auto;
+  margin-block: 0;
+  max-height: calc(var(--available) - 10px);
+  scroll-padding-block: 10px;
+}
+@media (pointer: coarse) and (min-height: 506px) {
+  nav button, #lab, .date { min-height: 44px }
+  nav button { min-width: 44px }
+}
+@media (pointer: coarse) and (min-height: 571px) {
+  #world.flying:not([data-keyboard]) { padding-top: max(64px, calc(50px + env(safe-area-inset-top))) }
+}
+
+/* On a small visible viewport the question, timer and answer take priority. */
+[data-short] .card .status,
+[data-short] .card .tag { display: none }
+[data-short] .card h2 { font-size: 22px; margin: 0 }
+[data-short] .card .sub { margin: 4px 0; line-height: 1.15 }
+[data-short] .ask input { height: 44px }
+[data-short] .dock:has(.ask) { padding: 5px 8px }
+
+/* Landscape phones: put the question and Koos beside the controls. */
+@media (min-width: 480px) and (max-height: 500px) {
+  .home .menu { width: min(384px, calc(100vw - 184px)) }
+  #world.flying:not(.arrival) {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 12px;
+    padding-inline: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+  .flying .dock {
+    grid-area: 1 / 2 / 3;
+    align-self: center;
+    max-height: 100%;
+    padding-inline: 10px;
+    overflow-y: auto;
+  }
+  .flying .card { padding-inline: 8px; max-height: calc(var(--available) - 14px); overflow-y: auto }
+  .card .tag { font-size: 15px; letter-spacing: 1px }
+  .card .steps { gap: 3px }
+  .card .steps i { width: clamp(16px, 3vw, 24px) }
+  .card .points { font-size: 24px }
+  .flying .card h2 { font-size: clamp(22px, 3.6vw, 29px) }
+  [data-short].flying .card { padding-block: 2px }
+  [data-short].flying .card h2 { font-size: 20px }
+  .card .sub { font-size: 12px; line-height: 1.2 }
+  .result .rating { margin-inline: -10px; font-size: 24px; padding: 6px 8px }
+  .result .rating strong { gap: 4px }
+  .result .rating .sprite { width: 23px; height: 23px }
+  .result .samples > div { grid-template-columns: 16px 1fr 16% 46px; gap: 3px; min-height: 20px }
+  .result .samples i { display: none }
+  .result .samples, .result p { font-size: 12px }
+  .result button { position: sticky; bottom: 0 }
+  .flying #pilot b { left: 65%; font-size: clamp(18px, 3vw, 22px); white-space: nowrap }
+}
+@media (min-width: 480px) and (max-width: 539px) and (max-height: 500px) {
+  .flying #pilot b { left: 65%; font-size: 16px }
+  .card .steps i { width: 14px }
+  .card .status { gap: 5px }
+  .result .rating { font-size: 21px }
+  .result .rating span { padding-inline: 5px }
+  .result .samples > div { grid-template-columns: 13px 1fr 12% 41px }
+  .ask { gap: 5px }
 }

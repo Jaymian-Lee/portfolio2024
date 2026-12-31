@@ -78,6 +78,18 @@ dialog:has(.pass-scene) {
   border: none;
   padding: 0;
 }
+@media (max-width: 500px) {
+  .public-pass .pass-quip:not(:empty) {
+    position: relative;
+    display: block;
+    inset: auto;
+    max-width: 100%;
+    width: fit-content;
+    margin: 4px 0;
+    padding: 3px 6px;
+    font-size: 16px;
+  }
+}
 .pass-pilot canvas {
   width: 88px;
   image-rendering: pixelated;
@@ -172,8 +184,7 @@ dialog:has(.pass-scene) {
   background: #45c2d0;
   border-color: #8fffee;
 }
-.next-mark small,
-#pass-stats p {
+.next-mark small {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.2;
