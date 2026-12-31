@@ -4,7 +4,8 @@ const { evaluateGuess, getDailyWord, getTodayKey, normalizeWord } = require('./g
 const SCORE_FACTOR = 10 ** 13;
 const DURATION_MULTIPLIER = 1000;
 const LEGACY_SUBMITTED_AT_THRESHOLD = 10 ** 10;
-const overviewCache = new Map();
+const { createOverviewCache } = require('./overview-cache');
+const overviewCache = createOverviewCache();
 
 function normalizeName(name) {
   return String(name || '').trim().slice(0, 24);
@@ -120,10 +121,11 @@ function getWeekDateKeys(dateKey) {
   });
 }
 
-async function getOverview(dateKey, language) {
-  const cacheKey = `${language}:${dateKey}`;
-  const cached = overviewCache.get(cacheKey);
-  if (cached && Date.now() - cached.createdAt < 60_000) return cached.value;
+function getOverview(dateKey, language) {
+  return overviewCache.get(`${language}:${dateKey}`, () => loadOverview(dateKey, language));
+}
+
+async function loadOverview(dateKey, language) {
 
   const weekDateKeys = getWeekDateKeys(dateKey);
   const overviewDateKeys = Array.from(new Set([...getMonthDateKeys(dateKey), ...weekDateKeys]));
@@ -141,9 +143,7 @@ async function getOverview(dateKey, language) {
       word: row.dateKey < getTodayKey() ? getDailyWord(language, row.dateKey).toUpperCase() : null
     }));
   // Keep the legacy response key compatible while returning the complete ranking.
-  const value = { entries, top3: entries, monthlyWorldRecord, weeklyTopDays };
-  overviewCache.set(cacheKey, { createdAt: Date.now(), value });
-  return value;
+  return { entries, top3: entries, monthlyWorldRecord, weeklyTopDays };
 }
 
 module.exports = async (req, res) => {
