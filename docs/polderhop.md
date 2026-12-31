@@ -4,6 +4,7 @@ Play at [Polderhop](https://polderhop.jaymian-lee.nl/) (locally at `/polderhop/`
 
 ## Production routing checks
 
+- For a performance release, request the homepage, Word-Lee and Polderhop with `Accept-Encoding: br`. Expect Brotli HTML and compare the inline game's `data-src` and `data-href` fingerprints with the production image. Verify the Word-Lee keyboard and play a guest practice turn without submitting a leaderboard score.
 - Check that `/polderhop/` on the apex and www hosts returns a 308 to `https://polderhop.jaymian-lee.nl/` and preserves the query string. Start from both Lab pages and verify that `?lab=en` returns to `/lab` and the Dutch link returns to `/nl/lab`.
 - Keep `https://www.jaymian-lee.nl/polderhop/passkey.html` available for the original passkey prompt. The game subdomain handles the challenge and session. The portfolio also loads the pilot and balloon from its own `/polderhop/` assets.
 
