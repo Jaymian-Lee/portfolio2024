@@ -362,10 +362,13 @@ function preview(input, turn, explicit = false) {
       if (!current() || !s) return;
       if (explicit) return feedback(s.feedback);
       // Server-checked exact match, without disclosing rarity or reserving points.
-      if (s.exact && s.feedback.suggestion?.toLowerCase() === answer.trim().toLowerCase() && performance.now() < deadline) {
+      if (s.exact && s.feedback.suggestion && performance.now() < deadline) {
         const message = $('#message');
+        const name = s.feedback.suggestion;
         message.className = 'confirm';
-        message.textContent = 'Herkend! Druk op Enter of Vlieg!';
+        message.textContent = name.toLowerCase() === answer.trim().toLowerCase()
+          ? 'Herkend! Druk op Enter of Vlieg!'
+          : 'Herkend als ' + name;
         return;
       }
       const suggestion = s.feedback.suggestion;

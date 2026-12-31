@@ -665,6 +665,7 @@ h3 {
 }
 #message.confirm {
   color: #80edb9;
+  overflow-wrap: anywhere;
 }
 #message button {
   font: inherit;
@@ -679,7 +680,6 @@ h3 {
 }
 .result {
   border-color: color-mix(in srgb, var(--tone) 60%, #15243a);
-  animation: settle-result 110ms ease-out;
   padding-top: 0;
 }
 @keyframes settle-result {
@@ -692,6 +692,7 @@ h3 {
   }
 }
 .rating {
+  animation: settle-result 110ms ease-out;
   margin: 0 -14px 10px;
   justify-content: space-between;
   padding: 10px 14px;
