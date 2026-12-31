@@ -160,12 +160,18 @@ async function run(user, body, now, hintOnly) {
     if (previous?.authOwner && previous.authOwner !== user.account)
       throw Object.assign(Error('account required'), { status: 401 });
     if (hintOnly) return preview(previous, body, now);
+    // Compare before advance mutates the flight. Resumes, stale-turn retries
+    // and landings always send a complete snapshot to repair client state.
+    const incremental = isMove(body) && previous?.turn === body.turn &&
+      previous.history.length === body.known;
     const { view, g, changed, completed } = advance(previous, body, day, salt, mode, player, now);
     const claim =
       mode === 'daily' &&
       user.account &&
       g &&
       (user.provider === 'supabase' ? !g.authOwner : view.phase === 'finish' && !g.owner);
+    const compact = incremental && !claim && view.phase !== 'finish';
+    if (!compact && user.loadName && !user.name) await user.loadName();
     if (claim) {
       g.owner = user.account;
       if (user.provider === 'supabase') g.authOwner = user.account;
@@ -197,6 +203,11 @@ async function run(user, body, now, hintOnly) {
     } else if (body.action === 'status' || body.action === 'start' || view.phase === 'finish')
       view.progress = (await inventory(user, day)).progress;
     if (body.action === 'status' && body.stock === true) view.catalog = catalog;
+    if (compact) {
+      view.historyFrom = body.known;
+      view.history = view.history.slice(body.known);
+      return view;
+    }
     const signedIn = Boolean(user.account);
     view.profile = {
       signedIn,
@@ -224,6 +235,10 @@ async function run(user, body, now, hintOnly) {
     return view;
   }
   throw Error('Concurrent game update');
+}
+function isMove(body) {
+  return (body.action === 'next' || body.action === 'answer') && typeof body.turn === 'string' &&
+    Number.isInteger(body.known) && body.known >= 0;
 }
 module.exports = async function polderhop(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -271,7 +286,7 @@ module.exports = async function polderhop(req, res) {
     return res.status(400).json({ error: 'action' });
   try {
     const hintOnly = body.action === 'complete' && body.preview === true;
-    const user = await identity(req, res, hintOnly);
+    const user = await identity(req, res, hintOnly, isMove(body));
     if (auth) return res.status(200).json(await accountAction(req, res, user, body));
     const result = await run(user, body, now, hintOnly);
     res.setHeader('Server-Timing', 'game;dur=' + Math.max(0, Date.now() - now));

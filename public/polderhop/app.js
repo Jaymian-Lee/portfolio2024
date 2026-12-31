@@ -330,7 +330,7 @@ function hud(s) {
 }
 const helpText = btn('complete', 'Tab') + ' vul aan · Enter verstuurt';
 const hints = new Map();
-let previewTimer, previewRequest, lastEdit = 0, previewVersion = 0;
+let previewTimer, previewRequest, previewVersion = 0;
 function cancelPreview() {
   clearTimeout(previewTimer);
   previewRequest?.controller.abort();
@@ -356,23 +356,22 @@ function requestHint(answer, turn) {
   return promise;
 }
 // Tab shares the live suggestion. Neither path locks Enter or changes the clock.
-function preview(input, turn, explicit = false) {
+function preview(input, turn, explicit = false, bulk = false) {
   clearTimeout(previewTimer);
   const version = ++previewVersion;
   const answer = input.value;
   const current = () => input.isConnected && version === previewVersion && answer === input.value;
-  const now = performance.now();
-  const typing = lastEdit && now - lastEdit < 115;
-  if (!explicit) lastEdit = now;
-  if (previewRequest && previewRequest.answer !== answer) {
-    previewRequest.controller.abort();
-    previewRequest = null;
-  }
   if (!explicit && answer.trim().length < 2) return;
   if (explicit && !answer.trim()) return feedback({ error: 'Typ eerst een antwoord!' });
   async function show() {
-    if (!current()) return;
+    if (!current() || busy) return;
     try {
+      // Automatic checks share one network slot. Keep only the latest edit
+      // waiting behind an in-flight check. Tab and submit bypass that queue.
+      if (!explicit && !hints.has(answer) && previewRequest && previewRequest.answer !== answer) {
+        await previewRequest.promise.catch(() => {});
+        if (!current() || busy) return;
+      }
       const s = hints.get(answer) || await requestHint(answer, turn);
       if (!current() || !s) return;
       if (explicit) return feedback(s.feedback);
@@ -401,13 +400,13 @@ function preview(input, turn, explicit = false) {
     }
   }
   if (explicit || hints.has(answer)) return show();
-  // Wait for a brief pause during a burst, but respond fast to a single edit.
-  previewTimer = setTimeout(show, typing ? 65 : 12);
+  // Ordinary typing often takes 80–150 ms per key. A 65 ms debounce sent
+  // almost every prefix, even when the user never paused for a suggestion.
+  previewTimer = setTimeout(show, bulk ? 12 : 180);
 }
 function ask(s) {
   cancelPreview();
   hints.clear();
-  lastEdit = 0;
   react('ask');
   main.innerHTML =
     hud(s) +
@@ -419,7 +418,7 @@ function ask(s) {
     clock = $('#clock'),
     message = $('#message');
   input.focus({ preventScroll: true });
-  input.oninput = () => {
+  input.oninput = (e) => {
     react('type', 720);
     input.removeAttribute('aria-invalid');
     input.form.className = 'ask';
@@ -427,7 +426,7 @@ function ask(s) {
       message.className = '';
       message.innerHTML = helpText;
     }
-    preview(input, s.turn);
+    if (!busy && !e.isComposing) preview(input, s.turn, false, e.data?.length > 1);
   };
   input.onkeydown = (e) => {
     if (
@@ -454,10 +453,8 @@ function ask(s) {
     const hint = hints.get(input.value);
     if (hint?.exact === false && performance.now() < deadline)
       return feedback(hint.feedback.suggestion ? hint.feedback : { error: 'Niet herkend. Probeer iets anders!' });
-    if (hint?.exact && performance.now() < deadline) {
-      message.className = 'confirm';
-      message.textContent = 'Herkend! Score opslaan…';
-    }
+    message.className = hint?.exact ? 'confirm' : '';
+    message.textContent = hint?.exact ? 'Herkend! Score opslaan…' : 'Antwoord versturen…';
     send('answer', { answer: input.value });
   };
   deadline = performance.now() + s.remaining;
@@ -933,9 +930,18 @@ async function send(action, extra = {}, initial = null) {
           ? form?.querySelector('button')
           : null;
   pending?.setAttribute('aria-busy', 'true');
+  const compact = action === 'answer' || action === 'next';
+  const label = compact && pending?.textContent;
+  if (label) pending.textContent = action === 'answer' ? '…' : 'Volgende vraag laden…';
   try {
     const s = await (initial ||
-      api(action === 'refresh' ? 'status' : action, { turn: prev?.turn, ...extra }));
+      api(action === 'refresh' ? 'status' : action, {
+        turn: prev?.turn, ...(compact && { known: prev.history.length }), ...extra,
+      }));
+    if (s.historyFrom !== undefined) {
+      s.history = prev.history.concat(s.history);
+      s.profile = prev.profile;
+    }
     if (s.day !== prev?.day || (mode === 'daily' && s.phase === 'finish')) resetBoards();
     state = s;
     if (s.progress) {
@@ -984,6 +990,7 @@ async function send(action, extra = {}, initial = null) {
   } finally {
     busy = false;
     pending?.removeAttribute('aria-busy');
+    if (label && pending.isConnected) pending.textContent = label;
     const queued = queuedAnswer;
     queuedAnswer = null;
     if (queued?.input.isConnected && queued.answer === queued.input.value && queued.answer !== extra.answer)

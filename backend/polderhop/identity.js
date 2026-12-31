@@ -5,7 +5,7 @@ const { nonce, nickname } = require('./game');
 const { kvCommand, polderhopProfile } = require('../kv');
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
-const { nameKey } = require('./names');
+const { nameKey, chosen: chosenName } = require('./names');
 const profileKey = (id) => 'polderhop:profile:' + id;
 const first = [
   'Polder',
@@ -97,7 +97,7 @@ function setCookie(res, name, value, age) {
     (process.env.NODE_ENV === 'production' ? '; Secure' : '');
   res.setHeader('Set-Cookie', [...(res.getHeader('Set-Cookie') || []), entry]);
 }
-async function identity(req, res, hintOnly = false) {
+async function identity(req, res, hintOnly = false, deferName = false) {
   let id = cookie(req, 'ph');
   if (!id) {
     id = nonce();
@@ -105,17 +105,25 @@ async function identity(req, res, hintOnly = false) {
   }
   const device = hash(id);
   if (passwordAuth.enabled() && passwordAuth.hasSession(req)) {
-    const session = await passwordAuth.resolveSession(req, res, hintOnly);
+    // Always verify the session. A normal move within a flight doesn't
+    // display the account profile again, so defer only the name lookup.
+    const session = await passwordAuth.resolveSession(req, res, hintOnly || deferName);
     if (!session) throw Object.assign(Error('session expired'), { status: 401 });
     const account = passwordAuth.playerId(session.user.id);
     if (hintOnly) return { device, account, provider: 'supabase' };
     // Never use Google's full name, picture or email as a public leaderboard identity.
-    const chosen = session.user.username;
-    const name = chosen || guestName(account, 'pilot');
-    // A claimed name already has its profile written in the same Redis transaction.
-    // A concurrent request without a name must never overwrite that profile.
-    if (!chosen) await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'}), 'NX']);
-    return { device, account, name, provider: 'supabase', chooseName: !chosen };
+    const user = { device, account, provider: 'supabase' };
+    async function loadName() {
+      const chosen = deferName ? await chosenName(session.user.id) : session.user.username;
+      const name = chosen || guestName(account, 'pilot');
+      // A concurrent request without a name must never overwrite a claimed name.
+      if (!chosen) await kvCommand(['SET', profileKey(account), JSON.stringify({name, provider:'supabase'}), 'NX']);
+      user.name = name;
+      user.chooseName = !chosen;
+    }
+    if (deferName) user.loadName = loadName;
+    else await loadName();
+    return user;
   }
   const token = cookie(req, 'ph_session');
   if (!token) return { device };

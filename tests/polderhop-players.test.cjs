@@ -150,6 +150,35 @@ test('typing checks never score, retries recover a saved answer and next without
   assert.deepEqual(await a.send('complete', { ...check, turn: second.turn }), { turn: second.turn });
   assert.deepEqual([...store], beforeExpiry);
 });
+test('compact moves send only the new answer and recover complete history on retries and landing', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2027-01-05T13:00:00Z'));
+  const a = client(), mode = 'practice';
+  let view = await a.send('start', { mode, reset: true });
+  const history = [];
+  for (let i = 0; i < 7; i++) {
+    const q = questions.find(q => q.title === view.question.title);
+    const move = { mode, turn: view.turn, answer: q.example, known: i };
+    const result = await a.send('answer', move);
+    if (i === 6) {
+      assert.equal(result.phase, 'finish');
+      assert.equal(result.historyFrom, undefined);
+      assert.equal(result.history.length, 7);
+      assert.deepEqual(result.history.slice(0, 6), history);
+      assert.equal(result.profile.signedIn, false);
+      break;
+    }
+    assert.equal(result.historyFrom, i);
+    assert.equal(result.profile, undefined);
+    assert.equal(result.history.length, 1);
+    history.push(result.history[0]);
+    const retry = await a.send('answer', move);
+    assert.equal(retry.historyFrom, undefined);
+    assert.deepEqual(retry.history, history);
+    view = await a.send('next', { mode, turn: result.turn, known: i + 1 });
+    assert.equal(view.historyFrom, i + 1);
+    assert.deepEqual(view.history, []);
+  }
+});
 test('guest finish, account claim, second device, ranking and logout', async (t) => {
   t.mock.method(Date, 'now', () => Date.parse('2027-01-03T13:00:00Z'));
   const a = client(),
@@ -289,7 +318,9 @@ test('verified Supabase identity binds a guest flight to the account, resumes on
   t.mock.method(Date, 'now', () => Date.parse('2027-01-04T13:00:00Z'));
   const passwordAuth = require('../backend/polderhop/account');
   t.mock.method(passwordAuth, 'enabled', () => true);
-  t.mock.method(passwordAuth, 'resolveSession', async req => {
+  const verifications = [];
+  t.mock.method(passwordAuth, 'resolveSession', async (req, res, skipName) => {
+    verifications.push(skipName);
     const id = req.headers.cookie.includes('ph_access=account-token-one') ? 'a' : 'b';
     return {user:{id:'00000000-0000-4000-8000-00000000000'+(id==='a'?'1':'2'),username:id==='a'?'Vliegpiloot':'AnderePiloot'}};
   });
@@ -334,4 +365,15 @@ test('verified Supabase identity binds a guest flight to the account, resumes on
   const other = (await send(third,'account-token-two','start')).body;
   assert.notEqual(other.turn,guest.turn);
   assert.equal(other.profile.name,'AnderePiloot');
+  const q = questions.find(q => q.title === same.question.title);
+  const move = { turn: same.turn, known: 0, answer: q.example };
+  verifications.length = 0;
+  const result = (await send(b, 'account-token-one', 'answer', move)).body;
+  assert.equal(result.historyFrom, 0);
+  assert.equal(result.profile, undefined);
+  const retry = (await send(b, 'account-token-one', 'answer', move)).body;
+  assert.equal(retry.historyFrom, undefined);
+  assert.equal(retry.profile.provider, 'supabase');
+  assert.deepEqual(retry.history, result.history);
+  assert.deepEqual(verifications, [true, true]);
 });

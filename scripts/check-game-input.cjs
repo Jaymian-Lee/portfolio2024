@@ -11,6 +11,8 @@ const guess = require('../backend/wordlee/guess');
 
 async function run() {
   let game, checks = [], answers = 0, notices;
+  const hints = [];
+  let delayedHint, releaseHint, delayedMove, releaseMove;
   const server = await createServer({
     dispatch: async (req, res) => {
       if (req.query.path === 'wordlee/guess') {
@@ -38,14 +40,26 @@ async function run() {
         view.progress = { canEarn: true, equipped: {}, coins: 73, prizes: notices };
         return res.status(200).json(view);
       }
-      if (input.preview) return res.status(200).json(preview(game, input, now));
-      if (input.action === 'answer') answers++;
+      if (input.preview) {
+        hints.push(input.answer);
+        const reply = preview(game, input, now);
+        if (delayedHint) await delayedHint;
+        return res.status(200).json(reply);
+      }
+      if (input.action === 'answer') {
+        answers++;
+        if (delayedMove) await delayedMove;
+      }
       if (input.action === 'start' && input.mode === 'practice') {
         game = advance(game, input, dayKey(now), 'test', input.mode, 'test', now).g;
         game.ids = [89, 78, 0, 142, 125, 120, 4];
         return res.status(200).json(advance(game, { action: 'status' }, dayKey(now), 'test', input.mode, 'test', now).view);
       }
       const { view, g } = advance(game, input, dayKey(now), 'test', input.mode, 'test', now);
+      if (input.known != null && view.phase !== 'finish') {
+        view.historyFrom = input.known;
+        view.history = view.history.slice(input.known);
+      }
       game = g;
       res.status(200).json(view);
     }
@@ -133,13 +147,37 @@ async function run() {
       await page.waitForSelector('.ask input');
       const q = questions[game.ids[i]];
       const expected = q.entries.get(norm(variants[i]));
-      await input.fill(variants[i]);
-      await page.waitForSelector('#message.confirm');
+      if (i === 1) {
+        // A whole burst should produce one check, even on a later question.
+        const before = hints.length;
+        await input.pressSequentially(variants[i], { delay: 82 });
+        await page.waitForSelector('#message.confirm');
+        assert.deepEqual(hints.slice(before), [variants[i]]);
+      } else if (i === 5) {
+        delayedHint = new Promise(resolve => { releaseHint = resolve; });
+        delayedMove = new Promise(resolve => { releaseMove = resolve; });
+        const started = page.waitForRequest(r => r.url().endsWith('/api/polderhop') && r.postDataJSON()?.preview);
+        await input.fill('spruit');
+        await started;
+        await input.fill(variants[i]);
+      } else {
+        await input.fill(variants[i]);
+        await page.waitForSelector('#message.confirm');
+      }
       if (!i) assert.equal(await page.textContent('#message'), 'Herkend als ParkCity Live');
       assert.equal(await input.inputValue(), variants[i]);
       assert.equal(answers, i);
+      const request = page.waitForRequest(r => r.url().endsWith('/api/polderhop') && r.postDataJSON()?.action === 'answer');
       await page.keyboard.press('Enter');
+      assert.equal((await request).postDataJSON().known, i);
+      if (i === 5) {
+        assert.equal(await page.textContent('#message'), 'Antwoord versturen…');
+        await page.keyboard.press('Enter');
+        releaseHint();
+        releaseMove();
+      }
       await page.waitForSelector('.result');
+      assert.equal(await page.locator('.steps i[data-tier]').count(), i + 1);
       assert.equal(answers, i + 1);
       assert.equal(game.history.at(-1).answer, expected.name);
       if (i < 6) await page.click('[data-action=next]');
@@ -197,6 +235,8 @@ async function run() {
     assert.deepEqual(errors, []);
     console.log('Polderhop top three, full board, public pilot card and return to all-time passed');
   } finally {
+    releaseHint?.();
+    releaseMove?.();
     await browser.close();
     server.close();
   }
