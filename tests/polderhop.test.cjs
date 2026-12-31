@@ -2,6 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { advance, route, dayKey, nickname, report, questions, norm, suggest } = require('../backend/polderhop/game');
 const day = '2026-12-29';
+test('leaderboard close follows Dutch midnight even when the clock changes', () => {
+  const { closesAt } = require('../backend/polderhop/game');
+  for (const [date, hour] of [['2026-12-31', 23], ['2027-03-28', 22], ['2027-10-31', 23]]) {
+    const close = closesAt(date) * 1000;
+    assert.equal(close, Date.parse(date + 'T' + hour + ':00:00Z'));
+    assert.equal(dayKey(close - 1), date);
+    assert.notEqual(dayKey(close), date);
+  }
+});
 const run = (g, body, now = 0, mode = 'daily') => advance(g, body, day, 'test-seed', mode, 'test', now);
 test('Amsterdam midnight, daily variation and practice isolation for a full year', () => {
   assert.equal(dayKey(Date.parse('2026-12-28T22:59Z')), '2026-12-28');

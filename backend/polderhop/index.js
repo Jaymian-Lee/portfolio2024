@@ -1,6 +1,6 @@
 'use strict';
 const { identity, accountAction, guestName, profileKey } = require('./identity');
-const { advance, preview, nonce, dayKey, report, scaleFor } = require('./game');
+const { advance, preview, nonce, dayKey, closesAt, report, scaleFor } = require('./game');
 const { kvCommand, kvPipeline, polderhopCommit } = require('../kv');
 const { catalog, playerId, monday, prepare, inventory } = require('./progress');
 const authActions = ['begin', 'verify', 'logout', 'deleteProfile'];
@@ -93,6 +93,10 @@ async function dailyPlayer(prefix, user, action) {
 }
 async function run(user, body, now, hintOnly) {
   let day = dayKey(now);
+  if (body.action === 'seenPrizes') {
+    if (user.account) await inventory(user, day, body);
+    return { ok: true };
+  }
   if (body.action === 'collect') return inventory(user, day, body);
   if (body.action === 'shop' || body.action === 'wear') {
     const s = await inventory(user, day, body.action === 'wear' ? body : null);
@@ -140,17 +144,17 @@ async function run(user, body, now, hintOnly) {
       ? await prepare(user, day, { daily: mode === 'daily', score: g.score, history: g.history })
       : null;
     if (landing) g.reward = purse.reward;
-    if (
-      (changed || claim || landing) &&
-      !(await polderhopCommit(
+    if (changed || claim || landing) {
+      const saved = await polderhopCommit(
         key,
         raw,
         JSON.stringify(g),
-        completed ? { player, score: g.score, choices: g.history.map((r) => r.choice) } : null,
+        completed ? { player, score: g.score, choices: g.history.map((r) => r.choice), closesAt: closesAt(day) } : null,
         purse?.write,
-      ))
-    )
-      continue;
+      );
+      if (saved === -1) return run(user, { action: 'status' }, Date.now(), false);
+      if (!saved) continue;
+    }
     if (purse) {
       view.progress = purse.progress;
       view.advances = purse.advances;
@@ -165,7 +169,11 @@ async function run(user, body, now, hintOnly) {
       ...(user.chooseName ? { chooseName: true } : {}),
     };
     if (view.phase === 'finish') {
-      view.reward = g.reward;
+      // Old saved flights include the provisional #1 amount. Only show
+      // landing earnings here; closed-board prizes have their own notice.
+      view.reward = g.reward?.bonus
+        ? { ...g.reward, earned: g.reward.earned - g.reward.bonus, bonus: 0 }
+        : g.reward;
       if (mode === 'practice') view.report = report(g);
       else {
         view.report = await stats(prefix, g, day, player);
@@ -219,6 +227,7 @@ module.exports = async function polderhop(req, res) {
       'shop',
       'wear',
       'collect',
+      'seenPrizes',
       ...authActions,
     ].includes(body?.action) ||
     JSON.stringify(body).length > (body.action === 'verify' ? 32768 : 1024)

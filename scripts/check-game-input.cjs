@@ -10,7 +10,7 @@ const { getDailyWord } = require('../backend/wordlee/game');
 const guess = require('../backend/wordlee/guess');
 
 async function run() {
-  let game, checks = [], answers = 0;
+  let game, checks = [], answers = 0, notices;
   const server = await createServer({
     dispatch: async (req, res) => {
       if (req.query.path === 'wordlee/guess') {
@@ -20,6 +20,16 @@ async function run() {
       }
       if (req.query.path !== 'polderhop') return res.status(200).json({ entries: [], players: [] });
       const now = Date.now(), input = req.body;
+      if (notices && input.action === 'seenPrizes') {
+        notices = notices.filter(p => !input.ids.includes(p.id));
+        return res.status(200).json({ ok: true });
+      }
+      if (notices && input.action === 'status') {
+        const { view } = advance(null, input, dayKey(now), 'test', 'daily', 'test', now);
+        view.profile = { signedIn: true, name: 'Testpiloot' };
+        view.progress = { canEarn: true, equipped: {}, coins: 73, prizes: notices };
+        return res.status(200).json(view);
+      }
       if (input.preview) return res.status(200).json(preview(game, input, now));
       if (input.action === 'answer') answers++;
       if (input.action === 'start' && input.mode === 'practice') {
@@ -128,6 +138,23 @@ async function run() {
     }
     assert.deepEqual(errors, []);
     console.log('Polderhop negative check and seven confirmed practice turns passed');
+    notices = [
+      { id: 'day-2027-01-03', period: 'day', date: '2027-01-03', score: 360, amount: 10, credit: 10 },
+      { id: 'week-2026-12-28', period: 'week', date: '2026-12-28', score: 900, amount: 50, credit: 50 },
+    ];
+    const seen = page.waitForResponse(r => r.url().endsWith('/api/polderhop') && r.request().postDataJSON()?.action === 'seenPrizes');
+    await page.reload();
+    await page.waitForSelector('dialog[open] .prizes');
+    assert.match(await page.textContent('.prizes'), /Dag- en weekwinnaar!/);
+    assert.match(await page.textContent('.prizes'), /60 druppels/);
+    await seen;
+    assert.equal(notices.length, 0);
+    await page.click('.prizes button');
+    await page.reload();
+    await page.waitForSelector('.stall');
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    assert.deepEqual(errors, []);
+    console.log('Polderhop shared prize dialog and acknowledgement survived reload');
   } finally {
     await browser.close();
     server.close();

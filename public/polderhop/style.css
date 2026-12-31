@@ -1120,6 +1120,61 @@ dialog {
 dialog::backdrop {
   background: #0b0c1ba3;
 }
+.prizes {
+  text-align: center;
+}
+.prize-cup {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  align-items: center;
+  color: var(--gold);
+  font-size: 24px;
+  background: radial-gradient(ellipse closest-side, #ffbe4126, transparent);
+  padding: 10px 0;
+}
+.prize-cup .sprite {
+  width: 72px;
+  height: 72px;
+}
+.prizes h3 {
+  margin: 4px 0 16px;
+  color: var(--gold);
+  font-size: clamp(24px, 6vw, 32px);
+}
+.prizes ul {
+  padding: 0;
+  margin: 0 0 16px;
+  background: #0f1c30;
+  border: 1px solid var(--edge);
+}
+.prizes li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  padding: 12px;
+  gap: 8px;
+}
+.prizes li + li {
+  border-top: 1px dashed var(--edge);
+}
+.prizes small {
+  display: block;
+  color: var(--muted);
+}
+.prizes strong {
+  font-size: 23px;
+  color: #82eaff;
+  white-space: nowrap;
+}
+.prizes p {
+  margin: 5px 0;
+}
+.prizes button {
+  margin-top: 16px;
+  width: 100%;
+}
 #close {
   position: absolute;
   right: 12px;

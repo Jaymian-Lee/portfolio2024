@@ -7,6 +7,12 @@ const groups = require('./questions.json');
 const questions = groups.flat().sort((a, b) => a.id - b.id);
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Amsterdam' });
 const dayKey = (time) => dayFormat.format(time);
+// The Amsterdam day ends at 22:00 UTC in summer and 23:00 UTC in winter.
+// Check the offset at the end of the day, including on both DST Sundays.
+function closesAt(day) {
+  const summer = Date.parse(day + 'T22:00:00Z');
+  return summer / 1000 + (dayKey(summer) === day ? 3600 : 0);
+}
 const hash = (s) => createHash('sha256').update(s).digest().readUInt32LE(0);
 const nonce = () => randomBytes(16).toString('hex');
 const norm = (s) =>
@@ -405,6 +411,7 @@ module.exports = {
   nickname,
   report,
   dayKey,
+  closesAt,
   norm,
   suggest,
   warmQuestions,

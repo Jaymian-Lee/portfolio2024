@@ -1,6 +1,6 @@
 import { flightPass, activatePass } from './flightpass.js';
 import { portrait, flag, arrivalCard, animatePilot, openAlbum } from './medals.js';
-import { store, stall, earnings, drops } from './shop.js';
+import { store, stall, earnings, drops, drop } from './shop.js';
 import { visit } from './chat.js';
 import { showGoogle } from './google.js';
 import { usePasskey } from './profile.js';
@@ -160,7 +160,7 @@ let today = scenery(localDay()), motif;
 const react = pilotAnimator(koos, () => ({ ...progress?.equipped, motif }));
 function updateProgress(p) {
   progress = p;
-  if (p.weekly) toast('Weekwinnaar! +' + p.weekly + ' druppels voor Koos.');
+  queueMicrotask(showPrizes);
   const boat = $('.stall');
   if (boat) stall(progress, boat);
   for (const b of document.querySelectorAll('.loot'))
@@ -295,6 +295,7 @@ function home() {
     </div></div>`;
   animatePilot(progress);
   fly({ score: 0 });
+  queueMicrotask(showPrizes);
 }
 const symbol = (points) => ['×', '•', '+', '▲', '◆', '✦', '★'][tier(points)];
 function hud(s) {
@@ -592,6 +593,7 @@ function arrive(s) {
     koos.disabled = false;
     world.className = 'final';
     finish(s);
+    showPrizes();
     window.scrollTo(0, 0);
   }
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return showScore();
@@ -817,6 +819,7 @@ async function account(action, fields) {
       if (r.error) throw Error(r.error);
     }
     resetBoards();
+    if (['logout', 'deleteProfile'].includes(action)) announced.clear();
     const practiceResult = inResults && mode === 'practice' && !['logout', 'deleteProfile'].includes(action);
     // Bind any guest day flight before returning to the practice recap.
     if (practiceResult) daily = await api('status', { mode: 'daily' });
@@ -853,6 +856,7 @@ async function account(action, fields) {
   } finally {
     authenticating = false;
     for (const b of buttons) b.disabled = false;
+    showPrizes();
   }
 }
 
@@ -925,7 +929,6 @@ async function send(action, extra = {}, initial = null) {
     state = s;
     if (s.progress) {
       progress = s.progress;
-      if (progress.weekly) toast('Weekwinnaar! +' + progress.weekly + ' druppels voor Koos.');
     }
     if (mode === 'daily') daily = s;
     if (today.day !== s.day) {
@@ -980,12 +983,46 @@ async function send(action, extra = {}, initial = null) {
       queuedMode = null;
       send('start', { reset: mode === 'practice' });
     }
+    showPrizes();
   }
 }
-function dialog(title, content) {
+// A prize is already paid by the server. Confirm only the notices that
+// actually made it into a visible dialog, never a hidden or failed response.
+const announced = new Set();
+function showPrizes() {
+  if (!progress?.canEarn || busy || authenticating || modal.open || document.hidden ||
+      world.classList.contains('flying')) return;
+  const prizes = progress.prizes?.filter(prize => !announced.has(prize.id));
+  if (!prizes?.length) return;
+  const days = prizes.filter(p => p.period === 'day').length;
+  const weeks = prizes.length - days;
+  const title = days && weeks ? 'Dag- en weekwinnaar!' : days ? 'Winnaar van de dag!' : 'Winnaar van de week!';
+  const total = prizes.reduce((sum, p) => sum + p.credit, 0);
+  const rows = prizes.map(p => {
+    const period = p.period === 'day' ? dateLabel(p.date) : 'Week van ' + dateLabel(p.date);
+    return `<li><span>${period}<small>${number(p.score)} punten · plek 1</small></span>
+      <strong>${drop} +${p.amount}</strong></li>`;
+  }).join('');
+  dialog('Gefeliciteerd!', `<div class="prizes">
+    <div class="prize-cup" aria-hidden="true">✦ ${badge('cup')} ✦</div>
+    <h3>${title}</h3><ul>${rows}</ul>
+    <p>${total ? 'Je hebt <b>' + drops(total) + '</b> erbij!' : 'Je bonus is al uitbetaald.'}</p>
+    <p>Nieuw saldo · ${drops(progress.coins)}</p>
+    <button class="primary" type="button">Verder</button></div>`, 'cup');
+  modal.scrollTop = 0;
+  const done = $('.prizes button');
+  done.onclick = () => modal.close();
+  done.focus({ preventScroll: true });
+  const ids = prizes.map(p => p.id);
+  ids.forEach(id => announced.add(id));
+  api('seenPrizes', { ids }).catch(() => {
+    // The next visit can re-show an unconfirmed notice without paying twice.
+  });
+}
+function dialog(title, content, icon) {
   $('dialog section').innerHTML =
     '<h2 id="modal-title">' +
-    badge(title === 'Klassement' ? 'cup' : title === 'Prestaties' ? 'medal' : 'balloon') +
+    badge(icon || (title === 'Klassement' ? 'cup' : title === 'Prestaties' ? 'medal' : 'balloon')) +
     title +
     '</h2>' +
     content;
@@ -1045,7 +1082,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Alleen je spelnaam en scores zijn openbaar. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Alleen je spelnaam en scores zijn openbaar. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : '') +
       '<a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">Privacy</a>',
   );
@@ -1070,8 +1107,8 @@ async function board(yesterday = false, week = false) {
     $('#rows').innerHTML =
       '<div class="sub">' +
       (week
-        ? 'Vanaf ' + dateLabel(s.day) + ' · Som van de dagscores · 50 druppels voor plek 1 met account'
-        : dateLabel(s.day)) +
+        ? 'Week van ' + dateLabel(s.day) + ' · 50 druppels voor plek 1 vanaf maandag 00.00 uur (met account)'
+        : dateLabel(s.day) + ' · 10 druppels voor plek 1 na middernacht (met account)') +
       '</div>' +
       (s.rows.length
         ? rankings(s.rows)
@@ -1210,3 +1247,5 @@ function refreshDay() {
 setInterval(refreshDay, 60000);
 document.addEventListener('visibilitychange',refreshDay);
 modal.addEventListener('close',refreshDay);
+document.addEventListener('visibilitychange', showPrizes);
+modal.addEventListener('close', showPrizes);

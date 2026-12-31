@@ -68,9 +68,7 @@ function hello(name, p, state, today) {
         ' meter! Vanaf hier leek je mandje wel een stroopwafel.',
       'Je laatste vlucht leverde ' + drops(last.earned) + ' op. Ik heb ze zelf geteld. Twee keer.',
       'Met ' + latest.score + ' punten heb je de meeuwen wel even stil gekregen.',
-      last.bonus
-        ? 'Bij de landing op één! Die 10 extra druppels heb je dik verdiend.'
-        : 'Zullen we iets moois uitzoeken voor dagvlucht nummer ' + (p.flights + 1) + '?',
+      'Zullen we iets moois uitzoeken voor dagvlucht nummer ' + (p.flights + 1) + '?',
     ]);
   else if (!p.canEarn)
     line = pick('guest', [
@@ -263,7 +261,7 @@ export function visit({ dialog, profile, progress, state, shop, effect, api, tod
           pick('save', [
             'Een dagvlucht is 10 druppels waard. Voor elke 100 punten komt er eentje bij.',
             'Vijf oefenvluchten met telkens minstens één goed antwoord? Claim één keer 8 druppels voor Proefpiloot!',
-            'Sta je bij de landing op plek 1? Dan krijg je meteen 10 extra druppels. Ook als je die plek deelt.',
+            'Eindig je om middernacht op plek 1? Dan krijg je 10 extra druppels. Ook als je die plek deelt.',
             'De meeste dagpunten van maandag tot en met zondag? Dan liggen er bij je volgende bezoek 50 extra druppels klaar.',
             'Na drie dagvluchten krijg je de Delfts blauwe ballon cadeau. Hij past precies bij mijn servies!',
           ]),

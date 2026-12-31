@@ -3,10 +3,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const kv = require('../backend/kv');
 const store = new Map(),
-  weekly = new Map();
+  weekly = new Map(),
+  dailyHigh = new Map();
 kv.kvPipeline = (commands) =>
   commands.map(([op, key, member]) => {
     if (op === 'GET') return store.get(key) || null;
+    if (op === 'ZRANGE' && key.endsWith(':all'))
+      return dailyHigh.has(key) ? ['leader', dailyHigh.get(key)] : [];
     if (op === 'ZSCORE') return weekly.get(member) ?? null;
     if (op === 'ZRANGE') return ['winner', Math.max(...weekly.values())];
     if (op === 'ZCOUNT') return 0;
@@ -45,11 +48,11 @@ test('Prices and free flight gifts are server controlled for every slot', () => 
   const p = fresh('2027-01-04');
   assert.ok(wear(p, 'unknown', true));
   assert.ok(wear(p, 'cosmos', true));
-  assert.equal(land(p, '2027-01-04', 0, false, false, true).earned, 0);
+  assert.equal(land(p, '2027-01-04', 0, false, true).earned, 0);
   assert.equal(p.flights, 0);
   for (let i = 1; i <= 40; i++) {
     const date = new Date(Date.UTC(2027, 0, 3 + i)).toISOString().slice(0, 10);
-    const reward = land(p, date, 700, true, false, true);
+    const reward = land(p, date, 700, true, true);
     assert.equal(reward.earned, 17);
     assert.equal(reward.gift, catalog.find((row) => row.flights === i)?.name);
     if (i === 2) assert.ok(wear(p, 'delft', true));
@@ -70,11 +73,11 @@ test('Merged devices cannot deduct account coins or duplicate a daily score', ()
   const day = '2027-01-04',
     a = fresh(day),
     b = fresh(day);
-  land(a, day, 700, true, true, true);
-  land(b, day, 200, true, false, true);
+  land(a, day, 700, true, true);
+  land(b, day, 200, true, true);
   wear(b, 'melon', true);
   merge(a, b);
-  assert.equal(a.coins, 27);
+  assert.equal(a.coins, 17);
   assert.equal(a.flights, 1);
   assert.equal(a.days[day].score, 700);
 });
@@ -116,14 +119,14 @@ test('Concurrent orders, legacy guest transfer, weekly sums and tied payouts are
   assert.equal((await inventory(signed, day)).progress.coins, 4);
   for (const d of ['2027-01-02', day]) {
     const { write, reward } = await prepare(signed, d, { daily: true, score: 400 });
-    assert.equal(reward.earned, 24);
+    assert.equal(reward.earned, 14);
     assert.equal(await kv.polderhopSave(write), 1);
   }
   const buy = () => inventory(signed, day, { item: 'bee', buy: true });
   await Promise.all([buy(), buy()]);
   const [a, b] = await Promise.all([inventory(signed, day), inventory(signed, day)]);
-  assert.equal(a.progress.coins, 20);
-  assert.equal(b.progress.coins, 20);
+  assert.equal(a.progress.coins, 0);
+  assert.equal(b.progress.coins, 0);
   assert.equal(a.progress.equipped.balloon, 'bee');
   assert.equal((await inventory(user, day)).progress.coins, 0);
   assert.equal(weekly.size, 1);
@@ -135,7 +138,7 @@ test('Concurrent orders, legacy guest transfer, weekly sums and tied payouts are
     paid.reduce((n, r) => n + r.progress.weekly, 0),
     50,
   );
-  assert.equal((await inventory(signed, next)).progress.coins, 70);
+  assert.equal((await inventory(signed, next)).progress.coins, 50);
   assert.equal((await inventory(signed, next)).progress.wins, 1);
 });
 
@@ -314,6 +317,77 @@ async function saveFlight(user, day, score, daily) {
   const { write } = await prepare(user, day, { daily, score, history: [{ points: 100 }] });
   assert.equal(await kv.polderhopSave(write), 1);
 }
+test('only the final daily leaders earn ten, with tied scores and acknowledged notices', async () => {
+  const day = '2027-01-05', tomorrow = '2027-01-06';
+  const early = { device: 'early', account: 'early' };
+  const late = { device: 'late', account: 'late' };
+  const tie = { device: 'tie', account: 'tie' };
+  const key = 'polderhop:flight:' + day + ':all';
+  dailyHigh.set(key, 255);
+  await saveFlight(early, day, 255, true);
+  assert.equal((await inventory(early, day)).progress.coins, 12);
+  dailyHigh.set(key, 360);
+  for (const user of [late, tie]) {
+    await saveFlight(user, day, 360, true);
+    const { progress } = await inventory(user, day);
+    assert.equal(progress.coins, 13);
+    assert.equal(progress.prizes, undefined);
+  }
+  const lost = (await inventory(early, tomorrow)).progress;
+  assert.equal(lost.coins, 12);
+  assert.equal(lost.prizes, undefined);
+  for (const user of [late, tie]) {
+    const second = { ...user, device: 'separate-device' };
+    const reads = await Promise.all([inventory(user, tomorrow), inventory(second, tomorrow)]);
+    for (const { progress } of reads) {
+      assert.equal(progress.coins, 23);
+      assert.deepEqual(progress.prizes, [
+        { id: 'day-' + day, period: 'day', date: day, score: 360, amount: 10, credit: 10 },
+      ]);
+    }
+    await inventory(second, tomorrow, { action: 'seenPrizes', ids: ['day-' + day] });
+    const { progress } = await inventory(user, tomorrow);
+    assert.equal(progress.coins, 23);
+    assert.equal(progress.prizes, undefined);
+  }
+  dailyHigh.delete(key);
+});
+test('missed days, Sunday and week payouts survive the public day board and settle together once', async () => {
+  const user = { device: 'away', account: 'away' };
+  weekly.clear();
+  for (const day of ['2027-01-02', '2027-01-03']) {
+    await saveFlight(user, day, 400, true);
+    store.set('polderhop:flight:' + day + ':best', '400');
+  }
+  weekly.set('tie', 800);
+  const visit = () => inventory(user, '2027-01-18');
+  const { progress } = await visit();
+  assert.equal(progress.coins, 28 + 20 + 50);
+  assert.equal(progress.wins, 1);
+  assert.deepEqual(progress.prizes.map(p => p.id), ['day-2027-01-02', 'day-2027-01-03', 'week-2026-12-28']);
+  await inventory(user, '2027-01-18', { action: 'seenPrizes', ids: ['day-2027-01-02'] });
+  assert.equal((await visit()).progress.prizes.length, 2);
+  assert.equal((await visit()).progress.coins, 98);
+});
+test('provisional launch-day bonuses are reserved once without debt or duplicate winnings', async () => {
+  const day = '2026-12-31', tomorrow = '2027-01-01';
+  dailyHigh.set('polderhop:flight:' + day + ':all', 360);
+  for (const [name, score, balance, reserved, final] of [
+    ['overtaken', 255, 22, 12, 12], ['leading', 360, 23, 13, 23], ['spent', 360, 3, 0, 3],
+  ]) {
+    const user = { device: name, account: name };
+    const p = fresh(monday(day));
+    p.coins = balance;
+    p.days[day] = { score, earned: 20 + Math.floor(score / 100) };
+    store.set('polderhop:purse:a' + name, JSON.stringify(p));
+    for (let i = 0; i < 2; i++) assert.equal((await inventory(user, day)).progress.coins, reserved);
+    for (let i = 0; i < 3; i++) {
+      const { progress } = await inventory(user, tomorrow);
+      assert.equal(progress.coins, final);
+      assert.equal(progress.prizes?.length || 0, score === 360 ? 1 : 0);
+    }
+  }
+});
 test('Concurrent guest claims transfer only the practice count and keep the account daily exactly once', async () => {
   const day = '2027-01-05',
     user = { device: 'second', account: 'existing' };
@@ -329,7 +403,7 @@ test('Concurrent guest claims transfer only the practice count and keep the acco
     assert.equal(p.stats.best, 210);
     assert.equal(p.stats.stars, 1);
     assert.equal(p.stats.practice, 2);
-    assert.equal(p.coins, 22);
+    assert.equal(p.coins, 12);
   }
   assert.equal(weekly.get('aexisting'), 210);
   assert.equal((await inventory({ ...user, account: 'someoneElse' }, day)).progress.stats.points, 0);

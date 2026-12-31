@@ -67,14 +67,13 @@ async function closeKv(){const prior=pending;pending=undefined;if(prior)try{cons
 module.exports={isKvConfigured,kvCommand,kvPipeline,closeKv};
 // The all-scores set is also the leaderboard. A name is never part of its key.
 // KEYS 1..3 = flight, day rank, answer counts, 4..6 = wallet, guest wallet, week rank.
-// ARGV 1..7 come from purseArgs. The day leader is rechecked under the same lock.
+// ARGV 1..6 come from purseArgs. ARGV 7 is the daily closing time, in seconds.
 // Compare both balances before a guest transfer. A landing, its day score,
 // its weekly total and its coins must either all be committed or all retry.
 const purseCheck = `
 if KEYS[4] ~= '' then
  if (redis.call('GET',KEYS[4]) or '') ~= ARGV[1] then return 0 end
  if KEYS[5] ~= '' and (redis.call('GET',KEYS[5]) or '') ~= ARGV[2] then return 0 end
- if ARGV[7] ~= '' and (redis.call('ZCOUNT',KEYS[2],'('..ARGV[11],'+inf') == 0) ~= (ARGV[7]=='1') then return 0 end
 end
 `;
 const purseWrite = `
@@ -92,20 +91,23 @@ if KEYS[4] ~= '' then
 end
 return 1`;
 const gameCommit = purseCheck + `
+if ARGV[7] ~= '' and tonumber(redis.call('TIME')[1]) >= tonumber(ARGV[7]) then return -1 end
 if (redis.call('GET',KEYS[1]) or '') ~= ARGV[8] then return 0 end
 if ARGV[10] ~= '' and redis.call('ZADD',KEYS[2],'NX',ARGV[11],ARGV[10]) == 1 then
  redis.call('HINCRBY',KEYS[3],'score:'..ARGV[11],1)
  for i=12,#ARGV do redis.call('HINCRBY',KEYS[3],ARGV[i],1) end
  redis.call('EXPIRE',KEYS[2],691200)
  redis.call('EXPIRE',KEYS[3],691200)
+ -- Keep only the winning score beyond the eight-day public ranking.
+ redis.call('SET',KEYS[7],redis.call('ZRANGE',KEYS[2],-1,-1,'WITHSCORES')[2],'EX',32227200)
 end
 redis.call('SET',KEYS[1],ARGV[9],'EX',691200)
 ` + purseWrite;
 function purseArgs(p) {
- if(!p)return Array(10).fill('');
+ if(!p)return Array(9).fill('');
  if(!/^[ag][a-f0-9]{64}$/.test(p.id)|| (p.guest&&!/^g[a-f0-9]{64}$/.test(p.guest))||!/^\d{4}-\d{2}-\d{2}$/.test(p.week))throw Error('KV_INVALID_COMMAND');
  return ['polderhop:purse:'+p.id,p.guest?'polderhop:purse:'+p.guest:'','polderhop:week:'+p.week,
- p.before||'',p.other||'',p.next,p.id,p.guest||'',String(p.score??''),p.first==null?'':p.first?'1':'0'];
+ p.before||'',p.other||'',p.next,p.id,p.guest||'',String(p.score??'')];
 }
 module.exports.polderhopSave=async (p)=>{
  const args=['EVAL',purseCheck+purseWrite,'6','','','',...purseArgs(p)];
@@ -116,7 +118,9 @@ async function polderhopCommit(key, previous, next, finish, purse) {
  const prefix=key.split(':').slice(0,3).join(':')+':';
  if(!/^polderhop:flight:\d{4}-\d{2}-\d{2}:(daily|practice):[a-f0-9]{64}$/.test(key))throw Error('KV_INVALID_COMMAND');
  const fields=finish?finish.choices.map((id,i)=>i+'-'+id):[];
- const args=['EVAL',gameCommit,'6',key,prefix+'all',prefix+'counts',...purseArgs(purse),previous||'',next,finish?.player||'',String(finish?.score??purse?.landingScore??''),...fields];
+ const wallet=purseArgs(purse);
+ const args=['EVAL',gameCommit,'7',key,prefix+'all',prefix+'counts',...wallet.slice(0,3),prefix+'best',
+ ...wallet.slice(3),String(finish?.closesAt??''),previous||'',next,finish?.player||'',String(finish?.score??''),...fields];
  if(backend()==='upstash')return (await rest([args],true))[0];
  return (await client()).sendCommand(args);
 }

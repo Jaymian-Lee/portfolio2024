@@ -45,21 +45,57 @@ function fresh(week) {
     wins: 0,
   };
 }
-// Settle the closed week lazily. Reading a finished game never earns its reward again.
-async function settle(p, id, week) {
-  if (p.week === week) return 0;
+const dailyDrops = score => 10 + Math.floor(score / 100);
+// The rollout day's old client could already have advanced the 10 drops.
+// Reserve only the unspent part. Never put a wallet in debt or revoke items.
+function migrateAdvance(p) {
+  const entry = p.days['2026-12-31'];
+  if (!entry?.earned || Object.hasOwn(entry, 'prizeDue')) return;
+  const earned = dailyDrops(entry.score);
+  const advance = entry.earned === earned + 10 ? 10 : 0;
+  const reserved = Math.min(advance, p.coins);
+  p.coins -= reserved;
+  entry.earned -= advance;
+  entry.prizeDue = 10 - advance + reserved;
+}
+function award(p, period, date, score, amount, credit = amount) {
+  p.coins += credit;
+  (p.prizes ??= []).push({ id: period + '-' + date, period, date, score, amount, credit });
+}
+// Only account landings have a pending daily prize. Evaluate them before
+// clearing last week's days, including Sunday on the first visit on Monday.
+async function settle(p, id, day, week) {
+  const account = id.startsWith('a');
+  if (account) migrateAdvance(p);
+  const closed = account ? Object.keys(p.days).filter(date =>
+    date < day && p.days[date].prizeDue != null
+  ).sort() : [];
+  const reads = closed.flatMap(date => [
+    ['GET', 'polderhop:flight:' + date + ':best'],
+    ['ZRANGE', 'polderhop:flight:' + date + ':all', '0', '0', 'REV', 'WITHSCORES'],
+  ]);
+  const checkWeek = account && p.week < week && Object.keys(p.days).length;
+  if (checkWeek) {
+    const key = 'polderhop:week:' + p.week;
+    reads.push(['ZSCORE', key, id], ['ZRANGE', key, '0', '0', 'REV', 'WITHSCORES']);
+  }
+  const results = reads.length ? await kvPipeline(reads) : [];
+  closed.forEach((date, i) => {
+    const entry = p.days[date];
+    const high = results[2 * i + 1]?.[1] ?? results[2 * i];
+    if (high != null && Number(high) === entry.score)
+      award(p, 'day', date, entry.score, 10, entry.prizeDue);
+    entry.prizeDue = null;
+  });
+  if (p.week >= week) return 0;
   let bonus = 0;
   // A guest can rank, but a weekly payout requires an account on the closed board.
-  if (id.startsWith('a') && Object.keys(p.days).length) {
-    const key = 'polderhop:week:' + p.week;
-    const [mine, top] = await kvPipeline([
-      ['ZSCORE', key, id],
-      ['ZRANGE', key, '0', '0', 'REV', 'WITHSCORES'],
-    ]);
-    if (mine != null && Number(mine) === Number(top[1])) {
+  if (checkWeek) {
+    const [mine, top] = results.slice(-2);
+    if (mine != null && top?.[1] != null && Number(mine) === Number(top[1])) {
       bonus = 50;
       p.wins++;
-      p.coins += bonus;
+      award(p, 'week', p.week, Number(mine), bonus);
       p.lastWin = p.week;
     }
   }
@@ -84,20 +120,19 @@ function merge(p, other) {
   }
   p.coins += Math.max(transfer, 0);
 }
-function land(p, day, score, daily, first, canEarn) {
+function land(p, day, score, daily, canEarn) {
   if (!daily) return { earned: 0, guest: !canEarn, practice: score > 0 };
   if (p.days[day]) return { earned: 0 };
   // Scores and flight milestones still count for guests. Never mint spendable
   // drops for a guest, including through later refreshes or account merges.
   const base = canEarn ? 10 : 0;
   const extra = canEarn ? Math.floor(score / 100) : 0;
-  const bonus = canEarn && first ? 10 : 0;
-  const earned = base + extra + bonus;
+  const earned = base + extra;
   p.coins += earned;
   p.flights++;
-  p.days[day] = { score, earned };
+  p.days[day] = { score, earned, ...(canEarn ? { prizeDue: 10 } : {}) };
   const gift = catalog.find((i) => i.flights === p.flights && !p.bought.includes(i.id))?.name;
-  return { base, extra, bonus, earned, gift, guest: !canEarn };
+  return { base, extra, bonus: 0, earned, gift, guest: !canEarn };
 }
 function wear(p, id, buy) {
   const item = catalog.find((i) => i.id === id);
@@ -172,8 +207,6 @@ async function prepare(user, day, landing, order) {
     guest = user.account ? 'g' + user.device : '';
   const reads = [['GET', 'polderhop:purse:' + id]];
   if (guest) reads.push(['GET', 'polderhop:purse:' + guest]);
-  if (canEarn && landing?.daily)
-    reads.push(['ZCOUNT', 'polderhop:flight:' + day + ':all', '(' + landing.score, '+inf']);
   const data = await kvPipeline(reads);
   const before = data[0],
     other = guest ? data[1] : null;
@@ -196,7 +229,7 @@ async function prepare(user, day, landing, order) {
       }
     };
     apply(await pendingFlights(p, day, user.device), false);
-    weekly = await settle(p, id, week);
+    weekly = await settle(p, id, day, week);
     if (temp) {
       const pending = await pendingFlights(temp, day, user.device);
       if (temp.days[day] && !p.days[day]) {
@@ -208,7 +241,7 @@ async function prepare(user, day, landing, order) {
           temp.flights--;
         }
       }
-      await settle(temp, guest, week);
+      await settle(temp, guest, day, week);
       apply(pending, true);
       if (!before) p.equipped = temp.equipped;
       merge(p, temp);
@@ -216,18 +249,22 @@ async function prepare(user, day, landing, order) {
     for (const entry of Object.values(p.days)) if (!entry.earned) entry.counted = true;
   } else {
     p.pending = await pendingFlights(p, day, user.device);
-    await settle(p, id, week);
+    await settle(p, id, day, week);
   }
   const linkedPoints = (p.pilotStats?.points || 0) - previousPoints;
-  const first = canEarn && landing?.daily ? Number(data.at(-1)) === 0 : undefined;
-  const reward = landing ? land(p, day, landing.score, landing.daily, first, canEarn) : undefined;
+  const reward = landing ? land(p, day, landing.score, landing.daily, canEarn) : undefined;
   if (!canEarn && reward?.guest) {
     if (landing.daily) p.pending.days[day] = addFlight({}, landing);
     else if (reward.practice) (p.pending.practice ??= { flights: 0 }).flights++;
   }
   const advances = canEarn && (reward?.earned || reward?.practice) ? record(p, day, landing) : [];
   let error, payout;
-  if (order?.action === 'collect') {
+  if (order?.action === 'seenPrizes') {
+    if (canEarn && p.prizes && Array.isArray(order.ids)) {
+      p.prizes = p.prizes.filter(prize => !order.ids.includes(prize.id));
+      if (!p.prizes.length) delete p.prizes;
+    }
+  } else if (order?.action === 'collect') {
     if (!canEarn) error = 'Log in om je druppels te claimen.';
     else ({ error, payout } = collect(p, order.medal));
   } else if (order) error = wear(p, order.item, order.buy === true);
@@ -250,6 +287,7 @@ async function prepare(user, day, landing, order) {
       owned: catalog.filter((i) => owns(i, p)).map((i) => i.id),
       equipped: p.equipped,
       weekly,
+      prizes: canEarn ? p.prizes : undefined,
       wins: p.wins,
       lastWin: p.lastWin,
     },
@@ -262,8 +300,6 @@ async function prepare(user, day, landing, order) {
           guest,
           next,
           week,
-          first,
-          landingScore: landing?.score,
           score: days.length ? days.reduce((a, b) => a + b.score, 0) : null,
         }
       : null,
