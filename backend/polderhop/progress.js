@@ -1,5 +1,5 @@
 'use strict';
-const { album, record, collect, addFlight, credit } = require('./medals');
+const { album, record, collect, addFlight, credit, mergeRecords } = require('./medals');
 const catalog = require('./catalog');
 const { kvPipeline, polderhopSave } = require('../kv');
 const playerId = (user) => (user.account ? 'a' + user.account : 'g' + user.device);
@@ -193,6 +193,7 @@ async function splitFlights(p, user) {
     addFlight(daily, { score, history: game?.score === score ? game.history : [] });
   });
   for (const key of ['points', 'best', 'stars', 'correct', 'combo']) stats[key] = daily[key] || 0;
+  mergeRecords(stats, daily);
   stats.flights = stats.days || 0;
   if (p.lastMedal && !album(p).some((m) => m.id === p.lastMedal && m.value === m.goal)) delete p.lastMedal;
 }

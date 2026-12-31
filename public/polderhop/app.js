@@ -789,7 +789,7 @@ function passport(page = 'player', linkEmail = '') {
       mode === 'practice' && state?.phase === 'finish'
         ? 'Je oefenscore van ' +
           number(state.score) +
-          ' punten blijft apart. Oefenvluchten tellen alleen voor Proefpiloot.'
+          ' punten blijft apart. Elke oefenvlucht met punten telt mee voor je oefenrang.'
         : finished && samePlayer
           ? 'Je score staat al in het klassement. Wil je er je eigen naam bij zetten?'
           : finished
@@ -945,7 +945,7 @@ function finish(s) {
       ${playerButton(s.profile)}
       <h3 class="logTitle">${badge('cup')}${d ? 'Alle dagvluchten' : 'Jouw oefenvlucht'}</h3>
       <h2>${d ? `#${place} van ${number(total)}` : `${s.history.filter((x) => x.points).length} van 7 goed`}</h2>
-      <p class="comparison">${d ? comparison : 'Alleen voor Proefpiloot. Je dagscore, record en klassement blijven gelijk.'}</p>
+      <p class="comparison">${d ? comparison : 'Met punten kom je een stap dichter bij je volgende oefenrang. Je dagscore, record en klassement blijven gelijk.'}</p>
       ${d ? chart(s.report, s.score) : ''}
       <h3>Top 10 vandaag ${d ? '<span>Dagrecord ' + best + ' pt</span>' : ''}</h3>
       <div class="top">${practiceBoard ? leaders.rows(practiceBoard.rows.slice(0, 10)) || 'Nog geen scores geplaatst.'
@@ -1093,7 +1093,7 @@ async function syncPractice(flight, result) {
     }
   } catch {
     if (navigator.onLine === false) return syncPractice(flight, result);
-    toast('Proefpiloot kon niet worden bijgewerkt.');
+    toast('Je oefenrang kon niet worden bijgewerkt.');
   }
 }
 function openDaily() {
@@ -1306,7 +1306,7 @@ $('#help').onclick = () => {
         .slice(1)
         .map((n) => '<b data-tier="' + tier(n) + '">' + n + '</b>')
         .join('') +
-      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Met 5 oefenvluchten met punten verdien je de medaille Proefpiloot. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Je spelnaam, scores en de gedragen outfit van Koos zijn openbaar, ook als gast. Met een account zijn ook je spelstatistieken, weekgrafiek, medaillevoortgang en het aantal voorwerpen in je collectie zichtbaar op je vliegpas. Je saldo blijft privé. Alle bewaarde dagpunten tellen voor het klassement aller tijden. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
+      `</div><p>De punten liggen vooraf vast. We schatten in welke antwoorden mensen het eerst bedenken. Na afloop zie je de echte verdeling van de voltooide dagvluchten.</p><details><summary>Spelers, bronnen en privacy</summary><p>Elke nacht om 00.00 uur in Nederland start een nieuwe vlucht. Je kunt één keer per browser meedoen. Alleen dagvluchten tellen voor je score, record en klassement. Na 5, 20, 50 en 100 oefenvluchten met punten verdien je een nieuwe oefenrang. In de dagvlucht kun je ook vier geheime medailles ontdekken. Open Prestaties op je vliegpas om extra druppels te claimen voor je medailles. Ook als gast kun je cadeaus vrijspelen.</p><p>Je dagscore verschijnt automatisch onder een gastnaam die elke dag wisselt. Log je in, dan gebruiken we je openbare spelersnaam. Een cookie onthoudt je browser een jaar. Je dagvlucht en de antwoorden bewaren we acht dagen. Weekscores en de hoogste dagscore zonder naam bewaren we maximaal 373 dagen. Je druppels en collectie blijven bij je account of als gast tot een jaar na je laatste wijziging. Bij inloggen met Google gebruiken we je e-mailadres en Google-profiel voor je account. Je spelnaam, scores en de gedragen outfit van Koos zijn openbaar, ook als gast. Met een account zijn ook je spelstatistieken, weekgrafiek, medaillevoortgang en het aantal voorwerpen in je collectie zichtbaar op je vliegpas. Je saldo blijft privé. Alle bewaarde dagpunten tellen voor het klassement aller tijden. Je blijft ingelogd met een beveiligde noodzakelijke cookie, tenzij je uitlogt of je browsergegevens wist. Je wachtwoord wordt niet lokaal opgeslagen. Er is geen bevestigings- of herstelmail. Profielen met een eerder aangemaakte passkey blijven beschikbaar. Geluid en de keuze om de naamvraag te sluiten onthouden we lokaal.</p><p>Bronnen zijn onder andere CBS 2025, Beeld & Geluid, de Nederlandse Top 40, <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0), <a href="https://github.com/mledoze/countries" target="_blank" rel="noopener">Countries</a> (ODbL) en <a href="bronnen.html" target="_blank" rel="noopener">Nederlandstalige Wikipedia</a>. We gebruiken een eigen selectie. Een geldig antwoord kan nog ontbreken.</p></details>` +
       (world.className ? btn('home', 'Startscherm', 'plain') : '') +
       '<a class="privacy-link" href="privacy.html" target="_blank" rel="noopener">Privacy</a>',
   );

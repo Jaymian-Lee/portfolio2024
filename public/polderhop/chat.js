@@ -260,7 +260,8 @@ export function visit({ dialog, profile, progress, state, shop, effect, api, tod
         say(
           pick('save', [
             'Een dagvlucht is 10 druppels waard. Voor elke 100 punten komt er eentje bij.',
-            'Vijf oefenvluchten met telkens minstens één goed antwoord? Claim één keer 8 druppels voor Proefpiloot!',
+            'Na 5 oefenvluchten met punten krijg je Proefpiloot. Vlieg door voor de rangen bij 20, 50 en 100!',
+            'Vier geheimen verstopt in de polder! Op je vliegpas vind je bij Prestaties een hint per geheim.',
             'Eindig je om middernacht op plek 1? Dan krijg je 10 extra druppels. Ook als je die plek deelt.',
             'De meeste dagpunten van maandag tot en met zondag? Dan liggen er bij je volgende bezoek 50 extra druppels klaar.',
             'Na drie dagvluchten krijg je de Delfts blauwe ballon cadeau. Hij past precies bij mijn servies!',

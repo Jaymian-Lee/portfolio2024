@@ -1,10 +1,11 @@
-import { albumLink, icon, nextMedal } from './medals.js';
+import { albumLink, icon, nextMedal, isTraining } from './medals.js';
 import { drop, drops } from './shop.js';
 import { paintPilot } from './pilot.js';
 
 const fmt = (n) => n.toLocaleString('nl-NL');
 const days = (n) => fmt(n) + (n === 1 ? ' dag' : ' dagen');
-const titles = ['Mandjesmaat', 'Polderpiloot', 'Wolkenjager', 'Sterrenkapitein', 'Hemelheld'];
+const titles = ['Mandjesmaat', 'Polderpiloot', 'Wolkenjager', 'Sterrenkapitein', 'Hemelheld', 'Luchtadmiraal', 'Polderfenomeen'];
+const milestones = [0, 4, 8, 12, 15, 20, 26];
 const weekdays = ['ma', 'di', 'wo', 'do', 'vr', 'za', 'zo'];
 
 function week(s) {
@@ -40,9 +41,9 @@ function stats(p, nextTitle) {
 
 export function flightPass(p, name, place, publicRank = '') {
   const s = p.stats;
-  const count = p.medals.filter((m) => m.id !== 'trainer' && m.value === m.goal).length;
-  const rank = count === 15 ? titles.length - 1 : Math.floor(count / 4);
-  const left = Math.min(15, (rank + 1) * 4) - count;
+  const count = p.medals.filter((m) => !isTraining(m) && m.value === m.goal).length;
+  const rank = milestones.findLastIndex(n => count >= n);
+  const left = milestones[rank + 1] - count;
   const target = titles[rank + 1]
     ? `Nog ${left} ${left === 1 ? 'dagmedaille' : 'dagmedailles'} tot ${titles[rank + 1]}`
     : 'Alle dagmedailles binnen!';

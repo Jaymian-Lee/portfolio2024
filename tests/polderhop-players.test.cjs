@@ -311,7 +311,8 @@ test('public passes show the current week and medal progress without private wal
   const all = await viewer.send('board', { allTime: true });
   const { medals, collectionSize } = all.rows[0].card;
   assert.ok(collectionSize > 0);
-  assert.equal(medals.length, 16);
+  assert.equal(medals.length, 30);
+  assert.deepEqual(medals.find(([id]) => id === 'training20'), ['training20', 12, 20]);
   assert.ok(medals.every(m => m.length === 3 && typeof m[0] === 'string' && m[1] <= m[2]));
   assert.deepEqual(medals.find(([id]) => id === 'trainer'), ['trainer', 5, 5]);
   assert.deepEqual(all.rows, [{ name: 'Piloot', score: 400, place: 1, me: false,
@@ -459,7 +460,7 @@ test('a visitor can read progress but only the owner can shop or claim rewards',
   assert.match(guest, /Statistieken/);
   assert.match(guest, /data-action="pilotMedals"/);
   const list = publicAlbum('Rik', medals);
-  assert.equal(list.match(/class="award-row/g).length, 16);
+  assert.equal(list.match(/class="award-row/g).length, 30);
   assert.doesNotMatch(guest + list, /druppel|claim|data-medal=|data-action="(?:medals|shop|logout)"/i);
   const own = flightPass({ stats, wins: 0, medals: album(p), owned: [], coins: 32 }, 'Rik', 1);
   assert.match(own, /32 druppels/);

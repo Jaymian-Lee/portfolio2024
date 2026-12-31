@@ -142,7 +142,7 @@ test('Concurrent orders, legacy guest transfer, weekly sums and tied payouts are
   assert.equal((await inventory(signed, next)).progress.wins, 1);
 });
 
-test('Perfect practice flights advance only Proefpiloot, including across signup and concurrent claims', async () => {
+test('Perfect practice flights advance only training ranks, including across signup and concurrent claims', async () => {
   const guest = { device: 'ribbons' };
   const user = { ...guest, account: 'collector' };
   const day = '2027-01-03';
@@ -164,13 +164,13 @@ test('Perfect practice flights advance only Proefpiloot, including across signup
   for (let n = 2; n <= 5; n++) {
     assert.ok((await claim(user, 'all')).error);
     const { progress: p, advances } = await save(user);
-    assert.deepEqual(advances, ['trainer']);
+    assert.deepEqual(advances, ['trainer', 'training20', 'training50', 'training100']);
     assert.equal(p.stats.practice, n);
     assert.equal(p.coins, 0);
     assert.equal(p.flights, 0);
     assert.deepEqual(p.owned, transferred.owned);
-    assert.equal(p.medals.length, 16);
-    assert.ok(p.medals.every((m) => (m.id === 'trainer' ? m.value === n : m.value === 0)));
+    assert.equal(p.medals.length, 30);
+    assert.ok(p.medals.every((m) => (advances.includes(m.id) ? m.value === n : m.value === 0)));
     for (const key of ['flights', 'best', 'days', 'points', 'stars', 'combo', 'correct', 'streak', 'chain'])
       assert.equal(p.stats[key], 0, key);
   }
@@ -182,7 +182,7 @@ test('Perfect practice flights advance only Proefpiloot, including across signup
     8,
   );
   const sixth = await save(user);
-  assert.deepEqual(sixth.advances, []);
+  assert.deepEqual(sixth.advances, ['training20', 'training50', 'training100']);
   assert.equal(sixth.progress.stats.practice, 6);
   assert.equal(sixth.progress.coins, 8);
   assert.equal(sixth.progress.lastMedal, 'trainer');
@@ -295,11 +295,55 @@ test('Private summary includes guest days, separates practice from weekly scores
   assert.deepEqual(next.scores, Array(7).fill(null));
 });
 
-test('All sixteen rewards are reachable and cannot be reclaimed after subsequent flights', () => {
+function landing(points, letters = 'ABCDEFG') {
+  return {
+    daily: true,
+    score: points.reduce((sum, n) => sum + n, 0),
+    history: points.map((points, i) => ({ points, answer: points ? letters[i] + 'test' : '' })),
+  };
+}
+
+test('Day challenges carry bests across guest transfers, never partial sequences or extra words', async () => {
+  const guest = { device: 'secret' }, user = { ...guest, account: 'secret' };
+  const day = '2027-01-04';
+  const v = await prepare(guest, day, landing([0, 10, 20, 35, 100, 100, 100], 'AÉEBBCD'));
+  assert.doesNotMatch(v.write.next, /Btest/);
+  await kv.polderhopSave(v.write);
+  const get = p => Object.fromEntries(p.medals.map(m => [m.id, m.value]));
+  const first = get((await inventory(user, day)).progress);
+  assert.equal(first.abc, 4);
+  assert.equal(first.climb, 4);
+  assert.equal(first.rainbow, 4);
+  assert.equal(first.secret1, 1);
+  assert.equal(first.secret2, 0);
+  assert.equal(first.secret3, 1);
+  assert.equal(first.secret4, 1);
+  const duplicate = await prepare(user, day, landing([50, 50, 50, 50, 50, 50, 50]));
+  assert.deepEqual(get(duplicate.progress), first);
+  const second = await prepare(user, '2027-01-05', landing([50, 70, 0, 70, 0, 70, 50]));
+  assert.deepEqual(get(second.progress), { ...first, abc: 5, orbit: 2, century: 2, islands: 2,
+    tulips: 2, week: 2, fortnight: 2, month: 2, miles: 675 });
+});
+
+test('Ties and misses break climbs, and a mirror requires seven scoring answers', () => {
+  const { record, album } = require('../backend/polderhop/medals');
+  const p = {};
+  record(p, '2027-02-01', landing([10, 20, 20, 35, 0, 50, 70]));
+  record(p, '2027-02-02', landing([20, 35, 0, 50, 0, 35, 20]));
+  const values = Object.fromEntries(album(p).map(m => [m.id, m.value]));
+  assert.equal(values.climb, 2);
+  assert.equal(values.secret2, 0);
+  record(p, '2027-02-03', landing([20, 35, 70, 50, 70, 35, 20]));
+  assert.equal(album(p).find(m => m.id === 'secret2').value, 1);
+});
+
+test('All thirty rewards are reachable and cannot be reclaimed after subsequent flights', () => {
   const { record, collect, album } = require('../backend/polderhop/medals');
   const wallet = fresh('2027-01-04');
   const history = Array.from({ length: 7 }, () => ({ points: 100 }));
-  for (let i = 0; i < 105; i++) {
+  record(wallet, '2027-01-02', landing([0, 10, 20, 35, 100, 100, 100]));
+  record(wallet, '2027-01-03', landing([10, 20, 35, 50, 70, 100, 70]));
+  for (let i = 0; i < 200; i++) {
     const day = new Date(Date.UTC(2027, 0, 4 + i)).toISOString().slice(0, 10);
     record(wallet, day, { daily: i < 100, score: 700, history });
   }
@@ -311,6 +355,29 @@ test('All sixteen rewards are reachable and cannot be reclaimed after subsequent
   assert.deepEqual(record(wallet, '2027-06-02', { daily: false, score: 700, history }), []);
   assert.ok(collect(wallet, 'all').error);
   assert.equal(wallet.coins, expected);
+});
+
+test('Old counters unlock new ranks once, practice never promotes a pilot, and secrets stay private', async () => {
+  const { album, collect } = require('../backend/polderhop/medals');
+  const { flightPass } = await import('../public/polderhop/flightpass.js');
+  const { arrivalCard, publicAlbum, nextMedal } = await import('../public/polderhop/medals.js');
+  const wallet = { coins: 8, claimed: ['trainer'], pilotStats: { practice: 20 } };
+  assert.equal(collect(wallet, 'all').payout, 12);
+  assert.ok(collect(wallet, 'training20').error);
+  const stats = require('../backend/polderhop/progress').publicCard(wallet, '2027-01-04');
+  const p = { medals: album(wallet), stats, wins: 0, owned: [], coins: wallet.coins };
+  assert.match(arrivalCard(p, [], true), /Vliegmeester.*20 \/ 50/);
+  const title = () => flightPass(p, 'Koos', null);
+  p.medals.filter(m => m.id.startsWith('train')).forEach(m => m.value = m.goal);
+  assert.match(title(), /Mandjesmaat/);
+  assert.match(title(), /Nog 4 dagmedailles/);
+  p.medals.filter(m => !m.id.startsWith('secret')).forEach(m => m.value = m.goal);
+  assert.match(nextMedal(p), /geheimen/);
+  assert.match(title(), /Luchtadmiraal/);
+  p.medals.forEach(m => m.value = m.goal);
+  assert.match(title(), /Polderfenomeen/);
+  assert.match(arrivalCard(p, ['secret2']), /Geheim ontdekt!.*Spiegelwater/);
+  assert.doesNotMatch(publicAlbum('Koos', p.medals), /Spiegelwater|achterstevoren|365 dagpunten/);
 });
 
 async function saveFlight(user, day, score, daily) {
